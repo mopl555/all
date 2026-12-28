@@ -1,5 +1,5 @@
--- Astra Farm v28 — Verbal Hub UI + Key Press Q/E/R/C
-print("[Astra v28] === STARTING ===")
+-- Astra Farm v29 — Verbal Hub 4 tabs + Standoff + Skill Method + Bug fixes
+print("[Astra v29] === STARTING ===")
 if getgenv().Astra then pcall(getgenv().Astra.Stop) end
 local Hub = { Running = true, Flags = {
     WalkSpeed = 16, SkillDelay = 0.8, MobName = "", QuestIdx = 1, QuestMode = "Sequential",
@@ -28,7 +28,7 @@ end
 
 local CombatEvent = findRemote("CombatEvent")
 local QuestRemote = findRemote("Quest")
-print("[Astra v28] Combat:", CombatEvent, "Quest:", QuestRemote)
+print("[Astra v29] Combat:", CombatEvent, "Quest:", QuestRemote)
 
 --==== SKILL KEYS ====
 local SKILL_KEYS = { "Q", "E", "R", "C" }
@@ -41,14 +41,25 @@ local function pressSkillKey(keyName)
     end)
 end
 
-local function findSkillButton(keyLabel)
+-- cache findSkillButton (bug fix: สแกน PlayerGui ทุกครั้งช้ามาก)
+local skillBtnCache = {}
+local function findSkillButton(keyLabel, forceRefresh)
+    if not forceRefresh and skillBtnCache[keyLabel] and skillBtnCache[keyLabel].Parent then
+        return skillBtnCache[keyLabel]
+    end
     for _, d in ipairs(PlayerGui:GetDescendants()) do
         if d:IsA("GuiButton") then
             local direct = (d.Text or ""):upper()
-            if direct == keyLabel then return d end
+            if direct == keyLabel then
+                skillBtnCache[keyLabel] = d
+                return d
+            end
             for _, child in ipairs(d:GetDescendants()) do
                 if child:IsA("TextLabel") then
-                    if (child.Text or ""):upper() == keyLabel then return d end
+                    if (child.Text or ""):upper() == keyLabel then
+                        skillBtnCache[keyLabel] = d
+                        return d
+                    end
                 end
             end
         end
@@ -93,6 +104,10 @@ local function useSkills()
                 elseif Hub.Flags.SkillDebug then
                     print("[Skill] button not found:", key)
                 end
+            elseif method == "Both" then
+                pressSkillKey(key)
+                local btn = findSkillButton(key)
+                if btn then clickButton(btn) end
             end
             task.wait(delay)
         end
@@ -125,7 +140,9 @@ local function questActive()
     if not target then return false end
     local tv = target.Value
     if tv == nil or tv == "" or tv == "None" then return false end
-    if progress and goal then return progress.Value < goal.Value end
+    if progress and goal then
+        return progress.Value < goal.Value
+    end
     return true
 end
 
@@ -254,7 +271,12 @@ local function punchAt(mob)
     local mh = mob:FindFirstChild("HumanoidRootPart")
     if not mh then return end
     local dist = (mh.Position - hrp.Position).Magnitude
-    if dist > Hub.Flags.MeleeRange then return end
+    if dist > Hub.Flags.MeleeRange then
+        if Hub.Flags.SkillDebug then
+            print(string.format("[Punch] out of range: %.1f > %d", dist, Hub.Flags.MeleeRange))
+        end
+        return
+    end
     local dir = mh.Position - hrp.Position
     local flat = Vector3.new(dir.X, 0, dir.Z)
     if flat.Magnitude > 1e-3 then
@@ -286,7 +308,9 @@ table.insert(Hub.Conns, RunService.Heartbeat:Connect(function()
     if hum and Hub.Flags.WalkSpeed then hum.WalkSpeed = Hub.Flags.WalkSpeed end
 end))
 
+-- Auto Quest (bug fix: guard กัน task.delay ซ้อน)
 local lastQuestFire = 0
+local questRetryScheduled = false
 task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoQuest then
@@ -297,13 +321,16 @@ task.spawn(function()
                     print("[Astra] Auto Quest -> GetQuest " .. idx)
                     fireQuest(idx)
                     lastQuestFire = now
-                    if Hub.Flags.QuestMode == "Sequential" then
+                    if Hub.Flags.QuestMode == "Sequential" and not questRetryScheduled then
+                        questRetryScheduled = true
                         task.delay(1, function()
-                            if not questActive() then
-                                local nextIdx = idx + 1
+                            if Hub.Running and not questActive() then
+                                local nextIdx = Hub.Flags.QuestIdx + 1
                                 if nextIdx > 30 then nextIdx = 1 end
                                 Hub.Flags.QuestIdx = nextIdx
+                                print("[Astra] Quest failed -> next:", nextIdx)
                             end
+                            questRetryScheduled = false
                         end)
                     end
                 end
@@ -313,19 +340,27 @@ task.spawn(function()
     end
 end)
 
+-- Auto Farm (ใช้ Standoff + Direction)
+local lastFarmLog = 0
 task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoFarm then
             pcall(function()
                 local _, hrp = getChar()
                 if hrp then
-                    local mob = findFarmMob()
+                    local mob, filter = findFarmMob()
                     if mob then
                         local mh = mob:FindFirstChild("HumanoidRootPart")
                         if mh then
                             local pos = getWarpPos(mh.Position, hrp, Hub.Flags.Direction, Hub.Flags.MeleeRange)
                             hrp.CFrame = CFrame.lookAt(pos, mh.Position)
                             hrp.Velocity = Vector3.zero
+                        end
+                    else
+                        local now = os.clock()
+                        if Hub.Flags.SkillDebug and now - lastFarmLog > 3 then
+                            print("[Farm]", filter or "no mob")
+                            lastFarmLog = now
                         end
                     end
                 end
@@ -371,6 +406,7 @@ task.spawn(function()
     end
 end)
 
+-- Auto Skills (bug fix: guard loop)
 task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoSkills then
@@ -383,29 +419,20 @@ task.spawn(function()
 end)
 
 --====================================================================
--- VERBAL HUB UI
+-- VERBAL HUB UI (4 tabs)
 --====================================================================
 local uiOk, uiErr = pcall(function()
 local T = {
-    Glass  = Color3.fromRGB(186, 192, 184),
-    Side   = Color3.fromRGB(66, 58, 74),
-    Nav1   = Color3.fromRGB(98, 90, 106),
-    Nav2   = Color3.fromRGB(62, 55, 70),
-    Panel1 = Color3.fromRGB(82, 74, 90),
-    Panel2 = Color3.fromRGB(150, 116, 138),
-    Bar    = Color3.fromRGB(76, 68, 84),
-    Card   = Color3.fromRGB(10, 9, 13),
-    Dark   = Color3.fromRGB(32, 28, 38),
-    Text   = Color3.fromRGB(245, 243, 250),
-    Sub    = Color3.fromRGB(196, 190, 206),
-    Dim    = Color3.fromRGB(150, 144, 160),
-    Green  = Color3.fromRGB(70, 255, 120),
-    Purple = Color3.fromRGB(122, 92, 230),
-    Red    = Color3.fromRGB(214, 58, 68),
-    Orange = Color3.fromRGB(255, 176, 40),
-    Pink   = Color3.fromRGB(255, 80, 170),
-    Yellow = Color3.fromRGB(255, 214, 60),
-    White  = Color3.new(1, 1, 1),
+    Glass=Color3.fromRGB(186,192,184), Side=Color3.fromRGB(66,58,74),
+    Nav1=Color3.fromRGB(98,90,106), Nav2=Color3.fromRGB(62,55,70),
+    Panel1=Color3.fromRGB(82,74,90), Panel2=Color3.fromRGB(150,116,138),
+    Bar=Color3.fromRGB(76,68,84), Card=Color3.fromRGB(10,9,13),
+    Dark=Color3.fromRGB(32,28,38), Text=Color3.fromRGB(245,243,250),
+    Sub=Color3.fromRGB(196,190,206), Dim=Color3.fromRGB(150,144,160),
+    Green=Color3.fromRGB(70,255,120), Purple=Color3.fromRGB(122,92,230),
+    Red=Color3.fromRGB(214,58,68), Orange=Color3.fromRGB(255,176,40),
+    Pink=Color3.fromRGB(255,80,170), Yellow=Color3.fromRGB(255,214,60),
+    White=Color3.new(1,1,1),
 }
 local Bold, Medium, Regular = Enum.Font.GothamBold, Enum.Font.GothamMedium, Enum.Font.Gotham
 
@@ -422,12 +449,9 @@ local function stroke(color, th, tr)
     return new("UIStroke", {Color = color, Thickness = th or 1, Transparency = tr or 0,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border})
 end
-local function gradient(c1, c2, rot)
-    return new("UIGradient", {Color = ColorSequence.new(c1, c2), Rotation = rot or 90})
-end
+local function gradient(c1, c2, rot) return new("UIGradient", {Color = ColorSequence.new(c1, c2), Rotation = rot or 90}) end
 local function tween(o, t, props, style, dir)
-    local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quint,
-        dir or Enum.EasingDirection.Out), props)
+    local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
     tw:Play(); return tw
 end
 local function mkLabel(parent, txt, size, color, font, props)
@@ -438,7 +462,7 @@ local function mkLabel(parent, txt, size, color, font, props)
     return l
 end
 
--- Icons
+-- Icons (ย่อ)
 local D = {}
 local function S(c) return c:GetAttribute("S") or 1 end
 function D.line(c,k,x1,y1,x2,y2,th)
@@ -492,9 +516,8 @@ Icons.compress = function(c,k) D.line(c,k,20,4,14,10); D.poly(c,k,{{14,5},{14,10
 Icons.search = function(c,k) D.circle(c,k,10.5,10.5,7,2); D.line(c,k,15.5,15.5,20.5,20.5,2.4) end
 Icons.chevrons = function(c,k) D.poly(c,k,{{5,6},{11,12},{5,18}}); D.poly(c,k,{{13,6},{19,12},{13,18}}) end
 Icons.user = function(c,k) D.circle(c,k,12,8,4.2,2); D.poly(c,k,{{4,21},{5,16.5},{8.5,14},{15.5,14},{19,16.5},{20,21}}) end
-Icons.monitor = function(c,k) D.rect(c,k,3,3.5,18,13.5,2); D.line(c,k,12,17,12,20); D.line(c,k,8,20.5,16,20.5); D.dot(c,k,12,8.8,2); D.box(c,k,8.6,11.6,6.8,2.6,1.2) end
-Icons.sun = function(c,k) D.dot(c,k,12,12,4.6); for i=0,7 do local a=math.rad(i*45); D.line(c,k,12+math.cos(a)*7.4,12+math.sin(a)*7.4,12+math.cos(a)*10,12+math.sin(a)*10,2) end end
 Icons.star = function(c,k) local pts={}; for i=0,9 do local a=math.rad(-90+i*36); local r=(i%2==0) and 9.5 or 4.2; table.insert(pts,{12+math.cos(a)*r,12.8+math.sin(a)*r}) end; D.poly(c,k,pts,1.8,true) end
+Icons.target = function(c,k) D.circle(c,k,12,12,9,2); D.circle(c,k,12,12,3.5,2); D.line(c,k,12,2,12,6,2.5); D.line(c,k,12,18,12,22,2.5); D.line(c,k,2,12,6,12,2.5); D.line(c,k,18,12,22,12,2.5) end
 
 local function icon(name, parent, size, color, pos)
     local c = new("Frame", {Name = "Icon_"..name, BackgroundTransparency = 1,
@@ -504,15 +527,12 @@ local function icon(name, parent, size, color, pos)
     return c
 end
 
--- Build GUI
 local GuiParent
 do
     local ok, hui = pcall(function() return gethui and gethui() end)
     if ok and hui then GuiParent = hui
     else
-        local ok2 = pcall(function()
-            local f = Instance.new("Folder"); f.Parent = game:GetService("CoreGui"); f:Destroy()
-        end)
+        local ok2 = pcall(function() local f = Instance.new("Folder"); f.Parent = game:GetService("CoreGui"); f:Destroy() end)
         if ok2 then GuiParent = game:GetService("CoreGui") else GuiParent = PlayerGui end
     end
 end
@@ -530,8 +550,7 @@ local function notify(title, msg, col)
     local holder = new("Frame", {Size = UDim2.fromOffset(290,64), BackgroundTransparency = 1, Parent = ToastHolder})
     local f = new("Frame", {Position = UDim2.fromOffset(320,0), Size = UDim2.fromScale(1,1),
         BackgroundColor3 = T.Card, Parent = holder}, {corner(10), stroke(col,1.2,.4)})
-    new("Frame", {Position = UDim2.fromOffset(8,12), Size = UDim2.new(0,3,1,-24),
-        BackgroundColor3 = col, BorderSizePixel = 0, Parent = f}, {corner(2)})
+    new("Frame", {Position = UDim2.fromOffset(8,12), Size = UDim2.new(0,3,1,-24), BackgroundColor3 = col, BorderSizePixel = 0, Parent = f}, {corner(2)})
     mkLabel(f, title, 14, T.Text, Bold, {Position = UDim2.fromOffset(20,10)})
     mkLabel(f, msg, 12, T.Sub, Regular, {Position = UDim2.fromOffset(20,32), Size = UDim2.new(1,-30,0,16), TextTruncate = Enum.TextTruncate.AtEnd})
     local prog = new("Frame", {Position = UDim2.new(0,10,1,-3), Size = UDim2.new(1,-20,0,2), BackgroundColor3 = col, BorderSizePixel = 0, Parent = f})
@@ -571,7 +590,6 @@ local function fitScale()
 end
 MainScale.Scale = fitScale()
 
--- Sidebar
 local Sidebar = new("Frame", {Position = UDim2.fromOffset(12,12), Size = UDim2.fromOffset(200,616),
     BackgroundTransparency = 1, Parent = Main})
 
@@ -604,13 +622,14 @@ local function setNav(item)
     tween(item.text, .25, {TextColor3 = T.Text})
 end
 
-local function navItem(parent, order, text, onClick)
+local function navItem(parent, order, iconName, text, onClick)
     local btn = new("TextButton", {Text = "", AutoButtonColor = false, LayoutOrder = order,
         Size = UDim2.new(1,-6,0,50), BackgroundColor3 = T.Dark, BackgroundTransparency = 1, Parent = parent},
         {corner(8)})
     local bar = new("Frame", {AnchorPoint = Vector2.new(0,.5), Position = UDim2.new(0,6,.5,0),
         Size = UDim2.fromOffset(3,0), BackgroundColor3 = T.White, BorderSizePixel = 0, Parent = btn}, {corner(2)})
-    local tx = mkLabel(btn, text, 15, T.Sub, Regular, {Position = UDim2.fromOffset(20,14), Size = UDim2.fromOffset(150,22), TextTruncate = Enum.TextTruncate.AtEnd})
+    icon(iconName, btn, 20, T.Sub, UDim2.fromOffset(20,15))
+    local tx = mkLabel(btn, text, 15, T.Sub, Regular, {Position = UDim2.fromOffset(50,14), Size = UDim2.fromOffset(120,22), TextTruncate = Enum.TextTruncate.AtEnd})
     local item = {btn = btn, bar = bar, text = tx}
     btn.MouseEnter:Connect(function() if activeNav ~= item then tween(btn, .2, {BackgroundTransparency = .6}) end end)
     btn.MouseLeave:Connect(function() if activeNav ~= item then tween(btn, .2, {BackgroundTransparency = 1}) end end)
@@ -621,9 +640,6 @@ local function navItem(parent, order, text, onClick)
     return item
 end
 
-local FarmNav, SkillNav, InfoNav
-
--- Profile
 local Profile = new("Frame", {Position = UDim2.fromOffset(0,504), Size = UDim2.fromOffset(200,58),
     BackgroundColor3 = Color3.fromRGB(104,94,112), Parent = Sidebar}, {corner(14), stroke(T.White,1,.85)})
 new("Frame", {Position = UDim2.fromOffset(40,39), Size = UDim2.fromOffset(10,10), BackgroundColor3 = T.Green,
@@ -631,7 +647,6 @@ new("Frame", {Position = UDim2.fromOffset(40,39), Size = UDim2.fromOffset(10,10)
 mkLabel(Profile, LocalPlayer.DisplayName, 14, T.Text, Medium, {Position = UDim2.fromOffset(60,11), Size = UDim2.fromOffset(130,18), TextTruncate = Enum.TextTruncate.AtEnd})
 mkLabel(Profile, "@"..LocalPlayer.Name, 12, T.Dim, Regular, {Position = UDim2.fromOffset(60,30), Size = UDim2.fromOffset(130,16), TextTruncate = Enum.TextTruncate.AtEnd})
 
--- Content
 local Content = new("Frame", {Position = UDim2.fromOffset(222,12), Size = UDim2.fromOffset(806,560),
     BackgroundColor3 = T.White, Parent = Main}, {corner(14), gradient(T.Panel1, T.Panel2, 90)})
 local BorderStroke = new("UIStroke", {Thickness = 2.5, Color = T.White, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Content})
@@ -649,7 +664,7 @@ local TitleLbl = mkLabel(TopBar, "Auto Farm", 19, T.Text, Medium, {Position = UD
 local SubLbl = mkLabel(TopBar, "Farm, Quest & Skills", 14, T.Sub, Regular, {Position = UDim2.fromOffset(134,40), Size = UDim2.fromOffset(280,18)})
 
 local Ver = new("TextLabel", {Position = UDim2.fromOffset(420,20), Size = UDim2.fromOffset(58,26),
-    BackgroundColor3 = T.Dark, BackgroundTransparency = .3, Text = "v28", TextSize = 11, Font = Medium,
+    BackgroundColor3 = T.Dark, BackgroundTransparency = .3, Text = "v29", TextSize = 11, Font = Medium,
     TextColor3 = T.Sub, Parent = TopBar}, {corner(13), stroke(T.Sub,1,.5)})
 
 local Toolbar = new("Frame", {Position = UDim2.fromOffset(806-262-14,14), Size = UDim2.fromOffset(262,44),
@@ -664,7 +679,7 @@ local TabBar = new("Frame", {Position = UDim2.fromOffset(8,80), Size = UDim2.fro
     BackgroundColor3 = Color3.fromRGB(70,62,78), BackgroundTransparency = .35, Parent = Content}, {corner(10)})
 local TabPill = new("Frame", {Position = UDim2.fromOffset(6,5), Size = UDim2.fromOffset(120,30),
     BackgroundColor3 = T.Dark, Parent = TabBar}, {corner(15), stroke(T.White,1,.9)})
-local tabNames = {"Farm", "Skills", "Info"}
+local tabNames = {"Farm", "Mob/Boss", "Skills", "Info"}
 local tabButtons = {}
 for i, n in ipairs(tabNames) do
     local b = new("TextButton", {Text = n, AutoButtonColor = false, Font = Medium, TextSize = 14,
@@ -676,7 +691,7 @@ end
 local PagesHolder = new("Frame", {Position = UDim2.fromOffset(0,126), Size = UDim2.fromOffset(806,430),
     BackgroundTransparency = 1, ClipsDescendants = true, Parent = Content})
 local Pages = {}
-for i = 1, 3 do
+for i = 1, 4 do
     Pages[i] = new("Frame", {Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = i == 1, Parent = PagesHolder})
 end
 
@@ -757,8 +772,7 @@ local function Slider(parent, text, min, max, default, suffix, cb)
     end
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            set(input.Position.X)
+            dragging = true; set(input.Position.X)
         end
     end)
     UserInputService.InputChanged:Connect(function(input)
@@ -785,6 +799,26 @@ local function Button(parent, text, iconName, cb)
     b.MouseButton1Click:Connect(function() task.spawn(cb) end)
 end
 
+--==== Dropdown (Verbal style) ====
+local function Dropdown(parent, text, getOptions, default, cb)
+    local f = compBase(parent, 56)
+    mkLabel(f, text, 13, T.Dim, Regular, {Position = UDim2.fromOffset(16,8)})
+    local btn = new("TextButton", {Text = tostring(default or "Any") .. "  ▾", AutoButtonColor = false,
+        Position = UDim2.fromOffset(16,28), Size = UDim2.new(1,-32,0,30),
+        BackgroundColor3 = T.Dark, TextColor3 = T.Text, Font = Medium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = f}, {corner(6)})
+    btn.MouseButton1Click:Connect(function()
+        local options = getOptions()
+        local idx = 1
+        local function nextOpt()
+            btn.Text = tostring(options[idx]) .. "  ▾"
+            cb(options[idx])
+        end
+        nextOpt()
+        idx = (idx % #options) + 1
+    end)
+end
+
 --==== PAGE 1: FARM ====
 local P1Scroll = compScroll(Pages[1])
 SectionLbl(P1Scroll, "AUTO FARM")
@@ -798,50 +832,122 @@ Toggle(P1Scroll, "Auto Punch", false, function(v) Hub.Flags.AutoPunch = v end)
 Toggle(P1Scroll, "Auto Skills (Q/E/R/C)", false, function(v) Hub.Flags.AutoSkills = v end)
 Slider(P1Scroll, "WalkSpeed", 16, 300, 16, "", function(v) Hub.Flags.WalkSpeed = v end)
 SectionLbl(P1Scroll, "ACTIONS")
-Button(P1Scroll, "Open Quest Now", "bolt", function() fireQuest() end)
+Button(P1Scroll, "Open Quest Now", "bolt", function() fireQuest(); notify("Quest","Fired",T.Green) end)
 Button(P1Scroll, "Attack Nearest Once", "shield", function()
     local m = findFarmMob()
-    if m then punchAt(m); notify("Attack", "Punched "..m.Name, T.Orange) end
+    if m then punchAt(m); notify("Attack","Punched "..m.Name,T.Orange) end
 end)
 Button(P1Scroll, "Use Skills Once", "bolt", function() useSkills(); notify("Skills","Q/E/R/C",T.Purple) end)
 
---==== PAGE 2: SKILLS ====
+--==== PAGE 2: MOB / BOSS (Standoff + Direction + Target) ====
 local P2Scroll = compScroll(Pages[2])
-SectionLbl(P2Scroll, "SKILL SETTINGS")
-Toggle(P2Scroll, "Auto Skills Loop", false, function(v) Hub.Flags.AutoSkills = v end)
-Slider(P2Scroll, "Skill Delay", 0.1, 3, 0.8, "s", function(v) Hub.Flags.SkillDelay = v end)
+SectionLbl(P2Scroll, "TARGET")
+Button(P2Scroll, "Target Mob (Normal)", "target", function()
+    local mobs = mobNames(true)
+    local opts = { "Any" }
+    for _, n in ipairs(mobs) do table.insert(opts, n) end
+    local current = Hub.Flags.MobName
+    local idx = 1
+    for i, o in ipairs(opts) do if o == current then idx = i; break end end
+    idx = (idx % #opts) + 1
+    Hub.Flags.MobName = (opts[idx] == "Any") and "" or opts[idx]
+    notify("Target Mob", opts[idx], T.Orange)
+end)
+Button(P2Scroll, "Target Boss", "star", function()
+    local _, bosses = mobNames(true)
+    local opts = { "None" }
+    for _, n in ipairs(bosses) do table.insert(opts, n) end
+    local current = Hub.Flags.MobName
+    local idx = 1
+    for i, o in ipairs(opts) do if o == current then idx = i; break end end
+    idx = (idx % #opts) + 1
+    if opts[idx] ~= "None" then
+        Hub.Flags.MobName = opts[idx]
+    end
+    notify("Target Boss", opts[idx], T.Yellow)
+end)
 
-SectionLbl(P2Scroll, "SKILL PICKER")
-Toggle(P2Scroll, "Use Skill Q (1)", true, function(v) Hub.Flags.UseSkill[1] = v end)
-Toggle(P2Scroll, "Use Skill E (2)", true, function(v) Hub.Flags.UseSkill[2] = v end)
-Toggle(P2Scroll, "Use Skill R (3)", true, function(v) Hub.Flags.UseSkill[3] = v end)
-Toggle(P2Scroll, "Use Skill C (4)", true, function(v) Hub.Flags.UseSkill[4] = v end)
+SectionLbl(P2Scroll, "WARP SETTINGS")
+Button(P2Scroll, "Warp Direction: " .. Hub.Flags.Direction, "expand", function()
+    local dirs = { "Front", "Back", "Left", "Right", "Above", "Below" }
+    local idx = 1
+    for i, d in ipairs(dirs) do if d == Hub.Flags.Direction then idx = i; break end end
+    idx = (idx % #dirs) + 1
+    Hub.Flags.Direction = dirs[idx]
+    notify("Direction", dirs[idx], T.Purple)
+end)
 
-SectionLbl(P2Scroll, "TEST")
-Button(P2Scroll, "Test Press Q", "bolt", function() pressSkillKey("Q"); notify("Test","Q",T.Purple) end)
-Button(P2Scroll, "Test Press E", "bolt", function() pressSkillKey("E"); notify("Test","E",T.Purple) end)
-Button(P2Scroll, "Test Press R", "bolt", function() pressSkillKey("R"); notify("Test","R",T.Purple) end)
-Button(P2Scroll, "Test Press C", "bolt", function() pressSkillKey("C"); notify("Test","C",T.Purple) end)
+Slider(P2Scroll, "Standoff Distance", 3, 100, 8, " studs", function(v)
+    Hub.Flags.MeleeRange = v
+end)
 
---==== PAGE 3: INFO ====
+SectionLbl(P2Scroll, "ACTIONS")
+Button(P2Scroll, "Refresh Mob List", "search", function()
+    local mobs, bosses = mobNames(true)
+    print("[Astra] Mobs:"..#mobs.." Bosses:"..#bosses)
+    notify("Mob List", #mobs.." mobs / "..#bosses.." bosses", T.Green)
+    skillBtnCache = {}  -- clear cache ด้วย
+end)
+
+--==== PAGE 3: SKILLS ====
 local P3Scroll = compScroll(Pages[3])
-SectionLbl(P3Scroll, "STATUS")
-local statusLbl = mkLabel(P3Scroll, "Loading...", 14, T.Sub, Regular, {LayoutOrder = 99})
+SectionLbl(P3Scroll, "SKILL SETTINGS")
+Toggle(P3Scroll, "Auto Skills Loop", false, function(v) Hub.Flags.AutoSkills = v end)
+Slider(P3Scroll, "Skill Delay", 0.1, 3, 0.8, "s", function(v) Hub.Flags.SkillDelay = v end)
+
+Button(P3Scroll, "Skill Method: " .. Hub.Flags.SkillMethod, "gear", function()
+    local methods = { "Key Press", "GUI Click", "Both" }
+    local idx = 1
+    for i, m in ipairs(methods) do if m == Hub.Flags.SkillMethod then idx = i; break end end
+    idx = (idx % #methods) + 1
+    Hub.Flags.SkillMethod = methods[idx]
+    notify("Skill Method", methods[idx], T.Green)
+end)
+
+SectionLbl(P3Scroll, "SKILL PICKER")
+Toggle(P3Scroll, "Use Skill Q (1)", true, function(v) Hub.Flags.UseSkill[1] = v end)
+Toggle(P3Scroll, "Use Skill E (2)", true, function(v) Hub.Flags.UseSkill[2] = v end)
+Toggle(P3Scroll, "Use Skill R (3)", true, function(v) Hub.Flags.UseSkill[3] = v end)
+Toggle(P3Scroll, "Use Skill C (4)", true, function(v) Hub.Flags.UseSkill[4] = v end)
+
+SectionLbl(P3Scroll, "TEST")
+Button(P3Scroll, "Test Press Q", "bolt", function() pressSkillKey("Q"); notify("Test","Q",T.Purple) end)
+Button(P3Scroll, "Test Press E", "bolt", function() pressSkillKey("E"); notify("Test","E",T.Purple) end)
+Button(P3Scroll, "Test Press R", "bolt", function() pressSkillKey("R"); notify("Test","R",T.Purple) end)
+Button(P3Scroll, "Test Press C", "bolt", function() pressSkillKey("C"); notify("Test","C",T.Purple) end)
+Button(P3Scroll, "Test Click Q", "bolt", function()
+    local b = findSkillButton("Q", true)
+    if b then
+        local ok = clickButton(b)
+        notify("Test Click Q", b:GetFullName().." fired="..tostring(ok), T.Green)
+    else
+        notify("Test Click Q", "Button NOT found", T.Red)
+    end
+end)
+
+--==== PAGE 4: INFO ====
+local P4Scroll = compScroll(Pages[4])
+SectionLbl(P4Scroll, "STATUS")
+local statusLbl = mkLabel(P4Scroll, "Loading...", 14, T.Sub, Regular, {LayoutOrder = 99})
 task.spawn(function()
     while Hub.Running do
         local _, _, hum = getChar()
         local qa = questActive()
-        statusLbl.Text = string.format("HP:%d/%d  WS:%d  Quest:%s  Combat:%s  QuestRemote:%s",
+        statusLbl.Text = string.format("HP:%d/%d  WS:%d  Quest:%s  MeleeRng:%d  Method:%s",
             hum and hum.Health or 0, hum and hum.MaxHealth or 0, hum and hum.WalkSpeed or 0,
             qa and "active" or "none",
-            CombatEvent and "ok" or "nil",
-            QuestRemote and "ok" or "nil")
+            Hub.Flags.MeleeRange or 0,
+            Hub.Flags.SkillMethod or "?")
         task.wait(1)
     end
 end)
-SectionLbl(P3Scroll, "DEBUG")
-Button(P3Scroll, "Show State (log)", "search", function()
+SectionLbl(P4Scroll, "DEBUG")
+Toggle(P4Scroll, "Skill Debug (log)", false, function(v) Hub.Flags.SkillDebug = v end)
+Button(P4Scroll, "Show State (log)", "search", function()
     print("=== STATE ===")
+    print("MeleeRange:", Hub.Flags.MeleeRange, "Direction:", Hub.Flags.Direction)
+    print("SkillMethod:", Hub.Flags.SkillMethod, "SkillDelay:", Hub.Flags.SkillDelay)
+    print("MobName:", Hub.Flags.MobName ~= "" and Hub.Flags.MobName or "Any")
     for i = 1, 4 do print("UseSkill["..i.."]:", Hub.Flags.UseSkill[i]) end
     for _, k in ipairs(SKILL_KEYS) do
         local b = findSkillButton(k)
@@ -849,13 +955,13 @@ Button(P3Scroll, "Show State (log)", "search", function()
     end
 end)
 
---==== NAV ITEMS ====
-local FarmNav = navItem(NavList, 1, "Auto Farm", function() switchTab(1) end)
-local SkillNav = navItem(NavList, 2, "Skills", function() switchTab(2) end)
-local InfoNav = navItem(NavList, 3, "Info & Debug", function() switchTab(3) end)
+--==== NAV ====
+local FarmNav = navItem(NavList, 1, "bolt", "Auto Farm", function() switchTab(1) end)
+local MobNav  = navItem(NavList, 2, "target", "Mob / Boss", function() switchTab(2) end)
+local SkillNav= navItem(NavList, 3, "pulse", "Skills", function() switchTab(3) end)
+local InfoNav = navItem(NavList, 4, "user", "Info & Debug", function() switchTab(4) end)
 setNav(FarmNav)
 
--- Drag
 local function makeDraggable(handle, target)
     local dragging, startPos, startInput
     handle.InputBegan:Connect(function(input)
@@ -897,7 +1003,7 @@ tools.expand.MouseButton1Click:Connect(function()
     tween(MainScale, .5, {Scale = fitScale()}, Enum.EasingStyle.Quint)
 end)
 tools.shield.MouseButton1Click:Connect(function() notify("Status", "Running", T.Green) end)
-tools.search.MouseButton1Click:Connect(function() notify("Search", "Coming soon", T.Purple) end)
+tools.search.MouseButton1Click:Connect(function() skillBtnCache = {}; notify("Cache", "Cleared skill button cache", T.Purple) end)
 tools.chevrons.MouseButton1Click:Connect(function()
     local collapsed = not (Sidebar.Position.X.Offset < 0)
     tween(Sidebar, .5, {Position = UDim2.fromOffset(collapsed and -200 or 12, 12)})
@@ -908,14 +1014,14 @@ UserInputService.InputBegan:Connect(function(input, gp)
     if not gp and input.KeyCode == Enum.KeyCode.RightShift then setVisible(not visible) end
 end)
 
-notify("Astra Hub v28", "Verbal Hub UI + Key Press", T.Green)
+notify("Astra Hub v29", "4 tabs + Standoff + Bug fixes", T.Green)
 end)
 
 if not uiOk then
-    warn("[Astra v28] UI ERROR: " .. tostring(uiErr))
+    warn("[Astra v29] UI ERROR: " .. tostring(uiErr))
     print(debug.traceback())
 else
-    print("[Astra v28] UI OK — Ready")
+    print("[Astra v29] UI OK — Ready")
 end
 
 function Hub.Stop()
