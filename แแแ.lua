@@ -1,5 +1,5 @@
--- Astra Farm v29 — Verbal Hub 4 tabs + Standoff + Skill Method + Bug fixes
-print("[Astra v29] === STARTING ===")
+-- Astra Farm v30 — Spectra UI + Standoff + Skill Method + Bug fixes (no test buttons)
+print("[Astra v30] === STARTING ===")
 if getgenv().Astra then pcall(getgenv().Astra.Stop) end
 local Hub = { Running = true, Flags = {
     WalkSpeed = 16, SkillDelay = 0.8, MobName = "", QuestIdx = 1, QuestMode = "Sequential",
@@ -28,7 +28,7 @@ end
 
 local CombatEvent = findRemote("CombatEvent")
 local QuestRemote = findRemote("Quest")
-print("[Astra v29] Combat:", CombatEvent, "Quest:", QuestRemote)
+print("[Astra v30] Combat:", CombatEvent, "Quest:", QuestRemote)
 
 --==== SKILL KEYS ====
 local SKILL_KEYS = { "Q", "E", "R", "C" }
@@ -41,7 +41,7 @@ local function pressSkillKey(keyName)
     end)
 end
 
--- cache findSkillButton (bug fix: สแกน PlayerGui ทุกครั้งช้ามาก)
+-- Bug fix: cache skill button lookup
 local skillBtnCache = {}
 local function findSkillButton(keyLabel, forceRefresh)
     if not forceRefresh and skillBtnCache[keyLabel] and skillBtnCache[keyLabel].Parent then
@@ -49,17 +49,12 @@ local function findSkillButton(keyLabel, forceRefresh)
     end
     for _, d in ipairs(PlayerGui:GetDescendants()) do
         if d:IsA("GuiButton") then
-            local direct = (d.Text or ""):upper()
-            if direct == keyLabel then
-                skillBtnCache[keyLabel] = d
-                return d
+            if (d.Text or ""):upper() == keyLabel then
+                skillBtnCache[keyLabel] = d; return d
             end
             for _, child in ipairs(d:GetDescendants()) do
-                if child:IsA("TextLabel") then
-                    if (child.Text or ""):upper() == keyLabel then
-                        skillBtnCache[keyLabel] = d
-                        return d
-                    end
+                if child:IsA("TextLabel") and (child.Text or ""):upper() == keyLabel then
+                    skillBtnCache[keyLabel] = d; return d
                 end
             end
         end
@@ -70,17 +65,11 @@ end
 local function clickButton(btn)
     if not btn then return false end
     local fired = false
-    if firesignal then
-        pcall(function() firesignal(btn.MouseButton1Click) end)
-        fired = true
-    end
+    if firesignal then pcall(function() firesignal(btn.MouseButton1Click) end); fired = true end
     if getconnections then
         local ok, conns = pcall(getconnections, btn.MouseButton1Click)
         if ok and conns then
-            for _, c in ipairs(conns) do
-                pcall(function() c:Fire() end)
-                fired = true
-            end
+            for _, c in ipairs(conns) do pcall(function() c:Fire() end); fired = true end
         end
     end
     return fired
@@ -89,7 +78,6 @@ end
 local function useSkills()
     local method = Hub.Flags.SkillMethod or "Key Press"
     local delay = Hub.Flags.SkillDelay or 0.8
-
     for i = 1, 4 do
         if Hub.Flags.UseSkill[i] ~= false then
             local key = SKILL_KEYS[i]
@@ -100,7 +88,7 @@ local function useSkills()
                 local btn = findSkillButton(key)
                 if btn then
                     clickButton(btn)
-                    if Hub.Flags.SkillDebug then print("[Skill] clicked:", key, btn:GetFullName()) end
+                    if Hub.Flags.SkillDebug then print("[Skill] clicked:", key) end
                 elseif Hub.Flags.SkillDebug then
                     print("[Skill] button not found:", key)
                 end
@@ -131,6 +119,7 @@ local function questTarget()
     return t and t.Value or ""
 end
 
+-- Bug fix: ถ้า Progress < Goal แต่ Target ว่าง → return false
 local function questActive()
     local q = LocalPlayer:FindFirstChild("Quest")
     if not q then return false end
@@ -140,9 +129,7 @@ local function questActive()
     if not target then return false end
     local tv = target.Value
     if tv == nil or tv == "" or tv == "None" then return false end
-    if progress and goal then
-        return progress.Value < goal.Value
-    end
+    if progress and goal then return progress.Value < goal.Value end
     return true
 end
 
@@ -308,7 +295,7 @@ table.insert(Hub.Conns, RunService.Heartbeat:Connect(function()
     if hum and Hub.Flags.WalkSpeed then hum.WalkSpeed = Hub.Flags.WalkSpeed end
 end))
 
--- Auto Quest (bug fix: guard กัน task.delay ซ้อน)
+-- Auto Quest (bug fix: guard sequential retry)
 local lastQuestFire = 0
 local questRetryScheduled = false
 task.spawn(function()
@@ -406,7 +393,7 @@ task.spawn(function()
     end
 end)
 
--- Auto Skills (bug fix: guard loop)
+-- Auto Skills (bug fix: guard)
 task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoSkills then
@@ -419,531 +406,485 @@ task.spawn(function()
 end)
 
 --====================================================================
--- VERBAL HUB UI (4 tabs)
+-- SPECTRA UI
 --====================================================================
 local uiOk, uiErr = pcall(function()
 local T = {
-    Glass=Color3.fromRGB(186,192,184), Side=Color3.fromRGB(66,58,74),
-    Nav1=Color3.fromRGB(98,90,106), Nav2=Color3.fromRGB(62,55,70),
-    Panel1=Color3.fromRGB(82,74,90), Panel2=Color3.fromRGB(150,116,138),
-    Bar=Color3.fromRGB(76,68,84), Card=Color3.fromRGB(10,9,13),
-    Dark=Color3.fromRGB(32,28,38), Text=Color3.fromRGB(245,243,250),
-    Sub=Color3.fromRGB(196,190,206), Dim=Color3.fromRGB(150,144,160),
-    Green=Color3.fromRGB(70,255,120), Purple=Color3.fromRGB(122,92,230),
-    Red=Color3.fromRGB(214,58,68), Orange=Color3.fromRGB(255,176,40),
-    Pink=Color3.fromRGB(255,80,170), Yellow=Color3.fromRGB(255,214,60),
-    White=Color3.new(1,1,1),
+    Bg=Color3.fromRGB(16,16,19), Sidebar=Color3.fromRGB(11,11,13), Panel=Color3.fromRGB(21,21,25),
+    Row=Color3.fromRGB(26,26,31), Stroke=Color3.fromRGB(36,36,42), Accent=Color3.fromRGB(235,38,70),
+    AccentDim=Color3.fromRGB(105,16,32), Text=Color3.fromRGB(236,236,240), Sub=Color3.fromRGB(135,135,146),
+    Dim=Color3.fromRGB(70,70,80), Off=Color3.fromRGB(42,42,49), White=Color3.new(1,1,1),
+    Font=Enum.Font.Gotham, Medium=Enum.Font.GothamMedium, Bold=Enum.Font.GothamBold,
+    ToggleKey=Enum.KeyCode.RightShift,
 }
-local Bold, Medium, Regular = Enum.Font.GothamBold, Enum.Font.GothamMedium, Enum.Font.Gotham
+local W, H, SIDE = 660, 450, 170
+local Conns = {}
 
-local function new(class, props, children)
-    local o = Instance.new(class)
+local function New(class, props, children)
+    local obj = Instance.new(class)
     local parent
-    for k, v in pairs(props or {}) do if k == "Parent" then parent = v else o[k] = v end end
-    for _, c in ipairs(children or {}) do c.Parent = o end
-    if parent then o.Parent = parent end
-    return o
+    for k,v in pairs(props or {}) do if k=="Parent" then parent=v else obj[k]=v end end
+    for _,c in ipairs(children or {}) do c.Parent=obj end
+    if parent then obj.Parent=parent end
+    return obj
 end
-local function corner(r) return new("UICorner", {CornerRadius = UDim.new(0, r)}) end
-local function stroke(color, th, tr)
-    return new("UIStroke", {Color = color, Thickness = th or 1, Transparency = tr or 0,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border})
-end
-local function gradient(c1, c2, rot) return new("UIGradient", {Color = ColorSequence.new(c1, c2), Rotation = rot or 90}) end
-local function tween(o, t, props, style, dir)
-    local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
+local function Corner(r) return New("UICorner",{CornerRadius=(r=="full") and UDim.new(1,0) or UDim.new(0,r or 6)}) end
+local function Stroke(color,thick,trans) return New("UIStroke",{Color=color or T.Stroke,Thickness=thick or 1,Transparency=trans or 0,ApplyStrokeMode=Enum.ApplyStrokeMode.Border}) end
+local function Tween(obj,t,goal,style,dir,delay)
+    local tw=TweenService:Create(obj,TweenInfo.new(t,style or Enum.EasingStyle.Quint,dir or Enum.EasingDirection.Out,0,false,delay or 0),goal)
     tw:Play(); return tw
 end
-local function mkLabel(parent, txt, size, color, font, props)
-    local l = new("TextLabel", {BackgroundTransparency = 1, Text = txt, TextSize = size,
-        TextColor3 = color or T.Text, Font = font or Regular, TextXAlignment = Enum.TextXAlignment.Left,
-        Size = UDim2.fromOffset(260, size + 6), Parent = parent})
-    for k, v in pairs(props or {}) do l[k] = v end
-    return l
+local function Label(props)
+    local base={BackgroundTransparency=1,Font=T.Font,TextColor3=T.Text,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left}
+    for k,v in pairs(props) do base[k]=v end
+    return New("TextLabel",base)
+end
+local function Seg(parent,x,y,w,h,rot,color)
+    return New("Frame",{Parent=parent,AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),Rotation=rot or 0,BackgroundColor3=color or T.White,BorderSizePixel=0},{Corner(2)})
 end
 
--- Icons (ย่อ)
-local D = {}
-local function S(c) return c:GetAttribute("S") or 1 end
-function D.line(c,k,x1,y1,x2,y2,th)
-    th=th or 2; local dx,dy=x2-x1,y2-y1; local len=math.sqrt(dx*dx+dy*dy)
-    return new("Frame",{AnchorPoint=Vector2.new(.5,.5),BorderSizePixel=0,BackgroundColor3=k,
-        Position=UDim2.fromScale(((x1+x2)/2)/24,((y1+y2)/2)/24),Size=UDim2.fromScale((len+th)/24,th/24),
-        Rotation=math.deg(math.atan2(dy,dx)),Parent=c},{corner(999)})
-end
-function D.poly(c,k,pts,th,closed)
-    for i=1,#pts-1 do D.line(c,k,pts[i][1],pts[i][2],pts[i+1][1],pts[i+1][2],th) end
-    if closed then D.line(c,k,pts[#pts][1],pts[#pts][2],pts[1][1],pts[1][2],th) end
-end
-function D.circle(c,k,cx,cy,r,th)
-    th=th or 2
-    local f=new("Frame",{AnchorPoint=Vector2.new(.5,.5),BackgroundTransparency=1,
-        Position=UDim2.fromScale(cx/24,cy/24),Size=UDim2.fromScale((2*r-th)/24,(2*r-th)/24),Parent=c},{corner(999)})
-    new("UIStroke",{Color=k,Thickness=math.max(1,th*S(c)),Parent=f}); return f
-end
-function D.dot(c,k,cx,cy,r)
-    return new("Frame",{AnchorPoint=Vector2.new(.5,.5),BorderSizePixel=0,BackgroundColor3=k,
-        Position=UDim2.fromScale(cx/24,cy/24),Size=UDim2.fromScale(2*r/24,2*r/24),Parent=c},{corner(999)})
-end
-function D.rect(c,k,x,y,w,h,rad,th)
-    th=th or 2
-    local f=new("Frame",{BackgroundTransparency=1,
-        Position=UDim2.fromScale((x+th/2)/24,(y+th/2)/24),Size=UDim2.fromScale((w-th)/24,(h-th)/24),Parent=c},
-        {corner(math.floor((rad or 0)*S(c)))})
-    new("UIStroke",{Color=k,Thickness=math.max(1,th*S(c)),Parent=f})
-end
-function D.box(c,k,x,y,w,h,rad)
-    return new("Frame",{BorderSizePixel=0,BackgroundColor3=k,
-        Position=UDim2.fromScale(x/24,y/24),Size=UDim2.fromScale(w/24,h/24),Parent=c},
-        {corner(math.floor((rad or 0)*S(c)))})
+local function MakeIcon(kind,parent,color,size,bg)
+    local holder=New("Frame",{Name="Icon_"..kind,Parent=parent,BackgroundTransparency=1,Size=UDim2.fromOffset(18,18)})
+    if size and size~=18 then New("UIScale",{Parent=holder,Scale=size/18}) end
+    local parts={}
+    local function line(x,y,w,h,rot) local f=Seg(holder,x,y,w,h,rot,color); table.insert(parts,{f,"BackgroundColor3"}); return f end
+    local function ring(x,y,w,h,th,rad)
+        local f=New("Frame",{Parent=holder,AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1})
+        New("UICorner",{Parent=f,CornerRadius=rad or UDim.new(1,0)})
+        local s=New("UIStroke",{Parent=f,Color=color,Thickness=th or 1.5})
+        table.insert(parts,{s,"Color"}); return f
+    end
+    local function dot(x,y,d) local f=line(x,y,d,d); f.UICorner.CornerRadius=UDim.new(1,0); return f end
+    local function knob(x,y,d) local f=ring(x,y,d,d,1.5); f.BackgroundTransparency=0; f.BackgroundColor3=bg or T.Sidebar; return f end
+    if kind=="eye" then ring(9,9,16,10,1.5); dot(9,9,4)
+    elseif kind=="combat" then ring(9,9,11,11,1.5); line(9,1.5,1.5,4); line(9,16.5,1.5,4); line(1.5,9,4,1.5); line(16.5,9,4,1.5); dot(9,9,2.5)
+    elseif kind=="world" then ring(9,9,16,16,1.5); ring(9,9,7,16,1.2); line(9,9,16,1.2)
+    elseif kind=="view" then ring(9,7.5,16,11,1.5,UDim.new(0,2)); line(9,13.8,1.5,3); line(9,15.8,8,1.5)
+    elseif kind=="configs" then for _,y in ipairs({4,9,14}) do line(9,y,16,1.5) end; knob(5,4,5); knob(12.5,9,5); knob(7,14,5)
+    elseif kind=="gear" then for i=0,7 do local a=math.rad(i*45); line(9+math.cos(a)*6.3,9+math.sin(a)*6.3,3,3.5,i*45+90) end; local r=ring(9,9,10,10,2.2); r.BackgroundTransparency=0; r.BackgroundColor3=bg or T.Bg
+    elseif kind=="close" then line(9,9,14,1.8,45); line(9,9,14,1.8,-45)
+    elseif kind=="minimize" then line(9,9,12,1.8)
+    elseif kind=="chevron" then line(7,8,6.2,1.6,45); line(11,8,6.2,1.6,-45)
+    end
+    local obj={Frame=holder}
+    function obj:SetColor(c,t) for _,p in ipairs(parts) do if t then Tween(p[1],t,{[p[2]]=c}) else p[1][p[2]]=c end end end
+    return obj
 end
 
-local Icons = {}
-Icons.home = function(c,k) D.poly(c,k,{{2.5,11.5},{12,3},{21.5,11.5}}); D.poly(c,k,{{5.5,9},{5.5,21},{18.5,21},{18.5,9}}); D.rect(c,k,9.8,13.5,4.4,7.5,1) end
-Icons.layers = function(c,k) D.poly(c,k,{{12,3},{21,8},{12,13},{3,8}},2,true); D.poly(c,k,{{3,12.5},{12,17.5},{21,12.5}}); D.poly(c,k,{{3,16.5},{12,21.5},{21,16.5}}) end
-Icons.gear = function(c,k) for i=0,7 do local a=math.rad(i*45); D.line(c,k,12+math.cos(a)*7,12+math.sin(a)*7,12+math.cos(a)*9.6,12+math.sin(a)*9.6,3.4) end; D.circle(c,k,12,12,7.2,2); D.circle(c,k,12,12,3,2) end
-Icons.pulse = function(c,k) D.poly(c,k,{{2,12},{6,12},{9,5},{14,19},{17,12},{22,12}}) end
-Icons.close = function(c,k) D.line(c,k,6,6,18,18,2.6); D.line(c,k,18,6,6,18,2.6) end
-Icons.chevLeft = function(c,k) D.poly(c,k,{{15,5},{8,12},{15,19}},2.2) end
-Icons.chevRight = function(c,k) D.poly(c,k,{{9,5},{16,12},{9,19}},2.2) end
-Icons.chevDown = function(c,k) D.poly(c,k,{{5,9},{12,16},{19,9}},2.2) end
-Icons.chevUp = function(c,k) D.poly(c,k,{{4,16},{12,7},{20,16}},3) end
-Icons.sidebar = function(c,k) D.rect(c,k,3,4,18,16,3); D.line(c,k,9.5,5,9.5,19) end
-Icons.bolt = function(c,k) D.poly(c,k,{{13,2},{5,14},{12,14},{11,22},{19,10},{12,10}},2,true) end
-Icons.shield = function(c,k) D.poly(c,k,{{12,2.5},{20,5.5},{19.2,13},{12,21.5},{4.8,13},{4,5.5}},2,true) end
-Icons.expand = function(c,k) D.line(c,k,14,10,20,4); D.poly(c,k,{{15,4},{20,4},{20,9}}); D.line(c,k,10,14,4,20); D.poly(c,k,{{4,15},{4,20},{9,20}}) end
-Icons.compress = function(c,k) D.line(c,k,20,4,14,10); D.poly(c,k,{{14,5},{14,10},{19,10}}); D.line(c,k,4,20,10,14); D.poly(c,k,{{5,14},{10,14},{10,19}}) end
-Icons.search = function(c,k) D.circle(c,k,10.5,10.5,7,2); D.line(c,k,15.5,15.5,20.5,20.5,2.4) end
-Icons.chevrons = function(c,k) D.poly(c,k,{{5,6},{11,12},{5,18}}); D.poly(c,k,{{13,6},{19,12},{13,18}}) end
-Icons.user = function(c,k) D.circle(c,k,12,8,4.2,2); D.poly(c,k,{{4,21},{5,16.5},{8.5,14},{15.5,14},{19,16.5},{20,21}}) end
-Icons.star = function(c,k) local pts={}; for i=0,9 do local a=math.rad(-90+i*36); local r=(i%2==0) and 9.5 or 4.2; table.insert(pts,{12+math.cos(a)*r,12.8+math.sin(a)*r}) end; D.poly(c,k,pts,1.8,true) end
-Icons.target = function(c,k) D.circle(c,k,12,12,9,2); D.circle(c,k,12,12,3.5,2); D.line(c,k,12,2,12,6,2.5); D.line(c,k,12,18,12,22,2.5); D.line(c,k,2,12,6,12,2.5); D.line(c,k,18,12,22,12,2.5) end
+local Old=PlayerGui:FindFirstChild("SpectraUI"); if Old then Old:Destroy() end
+local Gui=New("ScreenGui",{Name="SpectraUI",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,Parent=PlayerGui})
+local Holder=New("Frame",{Parent=Gui,AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,.5,-H/2),Size=UDim2.fromOffset(W,H),BackgroundTransparency=1})
+local Scale=New("UIScale",{Parent=Holder,Scale=.88})
+local Shadows={}
+for i=1,4 do
+    local s=New("Frame",{Parent=Holder,AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.5,5),Size=UDim2.new(1,i*9,1,i*9),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=1,ZIndex=0},{Corner(10+i*4)})
+    Shadows[i]={s,.76+i*.055}
+end
+local Main=New("CanvasGroup",{Parent=Holder,Size=UDim2.fromScale(1,1),BackgroundColor3=T.Bg,GroupTransparency=1,ZIndex=1},{Corner(8)})
+local Outline=New("Frame",{Parent=Holder,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=5},{Corner(8)})
+local OutlineStroke=Stroke(T.Stroke,1,1); OutlineStroke.Parent=Outline
 
-local function icon(name, parent, size, color, pos)
-    local c = new("Frame", {Name = "Icon_"..name, BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(), Parent = parent})
-    c:SetAttribute("S", size/24)
-    if Icons[name] then Icons[name](c, color or T.Text) end
-    return c
+local Overlay=New("Frame",{Parent=Main,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=50})
+local Blocker=New("TextButton",{Parent=Overlay,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="",Visible=false,ZIndex=1})
+local ActivePopup
+local function ClosePopup()
+    if not ActivePopup then return end
+    local p=ActivePopup; ActivePopup=nil
+    Blocker.Visible=false
+    if p.onClose then p.onClose() end
+    Tween(p.frame,.16,{Size=UDim2.fromOffset(p.w,0),BackgroundTransparency=1},Enum.EasingStyle.Quad,Enum.EasingDirection.In)
+    Tween(p.stroke,.16,{Transparency=1})
+    task.delay(.17,function() p.frame:Destroy() end)
+end
+Blocker.MouseButton1Click:Connect(ClosePopup)
+
+local function OpenPopup(anchor,w,h,build,onClose)
+    ClosePopup()
+    local s=Scale.Scale
+    local rel=(anchor.AbsolutePosition-Main.AbsolutePosition)/s
+    local aSize=anchor.AbsoluteSize/s
+    local x=math.clamp(rel.X+aSize.X-w,8,W-w-8)
+    local below=rel.Y+aSize.Y+4
+    local up=below+h>H-8
+    local frame=New("Frame",{Parent=Overlay,ZIndex=2,ClipsDescendants=true,AnchorPoint=Vector2.new(0,up and 1 or 0),
+        Position=UDim2.fromOffset(x,up and (rel.Y-4) or below),Size=UDim2.fromOffset(w,0),BackgroundColor3=T.Panel},{
+        Corner(6),New("UIPadding",{PaddingTop=UDim.new(0,4),PaddingBottom=UDim.new(0,4),PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4)})})
+    local st=Stroke(T.Stroke); st.Parent=frame
+    build(frame,ClosePopup)
+    Blocker.Visible=true
+    ActivePopup={frame=frame,w=w,onClose=onClose,stroke=st}
+    Tween(frame,.3,{Size=UDim2.fromOffset(w,h)})
 end
 
-local GuiParent
-do
-    local ok, hui = pcall(function() return gethui and gethui() end)
-    if ok and hui then GuiParent = hui
+local function MakeRow(parent,text,order,height)
+    local row=New("Frame",{Parent=parent,LayoutOrder=order,Size=UDim2.new(1,0,0,height or 30),BackgroundColor3=T.Row,BackgroundTransparency=1},{Corner(5)})
+    local lbl=Label({Parent=row,Position=UDim2.fromOffset(8,0),Size=UDim2.new(.6,0,1,0),Text=text})
+    local right=New("Frame",{Parent=row,BackgroundTransparency=1,AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(1,-8,.5,0),Size=UDim2.new(.6,0,1,0)})
+    New("UIListLayout",{Parent=right,FillDirection=Enum.FillDirection.Horizontal,HorizontalAlignment=Enum.HorizontalAlignment.Right,VerticalAlignment=Enum.VerticalAlignment.Center,SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,10)})
+    row.MouseEnter:Connect(function() Tween(row,.2,{BackgroundTransparency=0}); Tween(lbl,.2,{Position=UDim2.fromOffset(11,0)}) end)
+    row.MouseLeave:Connect(function() Tween(row,.25,{BackgroundTransparency=1}); Tween(lbl,.25,{Position=UDim2.fromOffset(8,0)}) end)
+    return row,right
+end
+
+local function MakeToggle(parent,default,callback)
+    local state=default and true or false
+    local btn=New("TextButton",{Parent=parent,LayoutOrder=10,AutoButtonColor=false,Text="",Size=UDim2.fromOffset(32,17),BackgroundColor3=state and T.Accent or T.Off},{Corner("full")})
+    local st=Stroke(state and T.Accent or T.Stroke,1,state and .35 or 0); st.Parent=btn
+    local knob=New("Frame",{Parent=btn,AnchorPoint=Vector2.new(0,.5),Position=state and UDim2.new(1,-15,.5,0) or UDim2.new(0,2,.5,0),Size=UDim2.fromOffset(13,13),BackgroundColor3=state and T.White or T.Sub},{Corner("full")})
+    local function set(v,silent)
+        state=v
+        Tween(btn,.25,{BackgroundColor3=v and T.Accent or T.Off})
+        Tween(st,.25,{Color=v and T.Accent or T.Stroke,Transparency=v and .35 or 0})
+        Tween(knob,.4,{Position=v and UDim2.new(1,-15,.5,0) or UDim2.new(0,2,.5,0),BackgroundColor3=v and T.White or T.Sub},Enum.EasingStyle.Back)
+        if not silent and callback then task.spawn(callback,v) end
+    end
+    btn.MouseButton1Click:Connect(function() set(not state) end)
+    return {Set=set,Get=function() return state end}
+end
+
+local function MakeDropdown(parent,getOptions,default,callback)
+    local value=default or (getOptions()[1] or "Any")
+    local b=New("TextButton",{Parent=parent,LayoutOrder=5,AutoButtonColor=false,Text="",Size=UDim2.fromOffset(0,22),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=T.Panel,BackgroundTransparency=1},{Corner(5),New("UIPadding",{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,4)})})
+    local st=Stroke(T.Stroke,1,1); st.Parent=b
+    New("UIListLayout",{Parent=b,FillDirection=Enum.FillDirection.Horizontal,VerticalAlignment=Enum.VerticalAlignment.Center,SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,3)})
+    local txt=Label({Parent=b,LayoutOrder=1,Size=UDim2.fromOffset(0,22),AutomaticSize=Enum.AutomaticSize.X,TextSize=11,TextColor3=T.Sub,Text=tostring(value)})
+    local chevHolder=New("Frame",{Parent=b,LayoutOrder=2,Size=UDim2.fromOffset(14,14),BackgroundTransparency=1})
+    local chev=MakeIcon("chevron",chevHolder,T.Sub,14)
+    b.MouseButton1Click:Connect(function()
+        local options=getOptions()
+        Tween(chev.Frame,.3,{Rotation=180}); chev:SetColor(T.Accent,.2)
+        Tween(txt,.2,{TextColor3=T.Text})
+        OpenPopup(b,math.max(160,b.AbsoluteSize.X),math.min(#options*24+8,200),function(pop,close)
+            local scroll=New("ScrollingFrame",{Parent=pop,Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=T.Accent,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y})
+            New("UIListLayout",{Parent=scroll,SortOrder=Enum.SortOrder.LayoutOrder})
+            for i,opt in ipairs(options) do
+                local sel=(opt==value)
+                local ob=New("TextButton",{Parent=scroll,LayoutOrder=i,AutoButtonColor=false,Text="",Size=UDim2.new(1,0,0,24),BackgroundColor3=T.Row,BackgroundTransparency=1},{Corner(4)})
+                local ol=Label({Parent=ob,Position=UDim2.fromOffset(sel and 18 or 10,0),Size=UDim2.new(1,-12,1,0),TextSize=12,Text=tostring(opt),TextColor3=sel and T.Accent or T.Text})
+                local baseX=sel and 18 or 10
+                ob.MouseEnter:Connect(function() Tween(ob,.15,{BackgroundTransparency=0}); Tween(ol,.2,{Position=UDim2.fromOffset(baseX+4,0)}) end)
+                ob.MouseLeave:Connect(function() Tween(ob,.15,{BackgroundTransparency=1}); Tween(ol,.2,{Position=UDim2.fromOffset(baseX,0)}) end)
+                ob.MouseButton1Click:Connect(function()
+                    value=opt; txt.Text=tostring(opt); close()
+                    if callback then task.spawn(callback,opt) end
+                end)
+            end
+        end,function()
+            Tween(chev.Frame,.3,{Rotation=0}); chev:SetColor(T.Sub,.2); Tween(txt,.2,{TextColor3=T.Sub})
+        end)
+    end)
+    return {Get=function() return value end,Set=function(v) value=v; txt.Text=tostring(v) end}
+end
+
+local function MakeSlider(container,text,min,max,default,suffix,callback,order)
+    local row=New("Frame",{Parent=container,LayoutOrder=order,Size=UDim2.new(1,0,0,46),BackgroundColor3=T.Row,BackgroundTransparency=1},{Corner(5)})
+    Label({Parent=row,Position=UDim2.fromOffset(8,4),Size=UDim2.new(1,-70,0,20),Text=text})
+    local valLbl=Label({Parent=row,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-8,0,4),Size=UDim2.fromOffset(60,20),TextXAlignment=Enum.TextXAlignment.Right,Font=T.Bold,TextSize=12,TextColor3=T.Accent,Text=""})
+    local hit=New("TextButton",{Parent=row,AutoButtonColor=false,Text="",BackgroundTransparency=1,Position=UDim2.new(0,8,0,24),Size=UDim2.new(1,-16,0,16)})
+    local track=New("Frame",{Parent=hit,AnchorPoint=Vector2.new(0,.5),Position=UDim2.fromScale(0,.5),Size=UDim2.new(1,0,0,4),BackgroundColor3=T.Off,BorderSizePixel=0},{Corner("full")})
+    local fill=New("Frame",{Parent=track,Size=UDim2.fromScale(0,1),BackgroundColor3=T.Accent,BorderSizePixel=0},{Corner("full")})
+    local knob=New("Frame",{Parent=track,AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(0,.5),Size=UDim2.fromOffset(12,12),BackgroundColor3=T.White},{Corner("full"),Stroke(T.Accent,2)})
+    local value
+    local function set(v,silent)
+        v=math.clamp(math.floor(v+.5),min,max)
+        if v==value then return end
+        value=v
+        local p=(v-min)/(max-min)
+        Tween(fill,.12,{Size=UDim2.fromScale(p,1)})
+        Tween(knob,.12,{Position=UDim2.fromScale(p,.5)})
+        valLbl.Text=tostring(v)..(suffix or "")
+        if not silent and callback then task.spawn(callback,v) end
+    end
+    set(default or min,true)
+    local dragging=false
+    local function fromX(x) set(min+math.clamp((x-track.AbsolutePosition.X)/track.AbsoluteSize.X,0,1)*(max-min)) end
+    hit.InputBegan:Connect(function(i)
+        if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+            dragging=true; Tween(knob,.2,{Size=UDim2.fromOffset(16,16)},Enum.EasingStyle.Back); fromX(i.Position.X)
+        end
+    end)
+    table.insert(Conns,UserInputService.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then fromX(i.Position.X) end
+    end))
+    table.insert(Conns,UserInputService.InputEnded:Connect(function(i)
+        if dragging and (i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch) then
+            dragging=false; Tween(knob,.2,{Size=UDim2.fromOffset(12,12)})
+        end
+    end))
+    row.MouseEnter:Connect(function() Tween(row,.2,{BackgroundTransparency=0}) end)
+    row.MouseLeave:Connect(function() Tween(row,.25,{BackgroundTransparency=1}) end)
+    return {Set=set,Get=function() return value end}
+end
+
+local function MakeButton(container,text,callback,order)
+    local b=New("TextButton",{Parent=container,LayoutOrder=order,AutoButtonColor=false,Text="",ClipsDescendants=true,Size=UDim2.new(1,0,0,30),BackgroundColor3=T.Row},{Corner(6)})
+    local st=Stroke(T.Stroke); st.Parent=b
+    local l=Label({Parent=b,Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,Font=T.Medium,TextSize=12,Text=text})
+    b.MouseEnter:Connect(function() Tween(st,.2,{Color=T.Accent}); Tween(l,.2,{TextColor3=T.White}) end)
+    b.MouseLeave:Connect(function() Tween(st,.2,{Color=T.Stroke}); Tween(l,.2,{TextColor3=T.Text}) end)
+    b.MouseButton1Click:Connect(function() if callback then task.spawn(callback) end end)
+end
+
+local function SectionAPI(items)
+    assert(typeof(items) == "Instance", "SectionAPI: items must be Instance")
+    local S,n={},0
+    local function o() n+=1; return n end
+    function S:Toggle(text,default,opt)
+        opt=opt or {}
+        local _,right=MakeRow(items,text,o())
+        return MakeToggle(right,default,opt.Callback)
+    end
+    function S:Dropdown(text,getOptions,default,cb)
+        local _,right=MakeRow(items,text,o())
+        return MakeDropdown(right,getOptions,default,cb)
+    end
+    function S:Slider(text,min,max,def,suffix,cb) return MakeSlider(items,text,min,max,def,suffix,cb,o()) end
+    function S:Button(text,cb) return MakeButton(items,text,cb,o()) end
+    function S:Holder(height) return New("Frame",{Parent=items,LayoutOrder=o(),Size=UDim2.new(1,0,0,height),BackgroundTransparency=1}) end
+    return S
+end
+
+local Sidebar=New("Frame",{Parent=Main,Size=UDim2.new(0,SIDE,1,0),BackgroundColor3=T.Sidebar,BorderSizePixel=0})
+New("Frame",{Parent=Sidebar,AnchorPoint=Vector2.new(1,0),Position=UDim2.fromScale(1,0),Size=UDim2.new(0,1,1,0),BackgroundColor3=T.Stroke,BorderSizePixel=0})
+local LogoArea=New("Frame",{Parent=Sidebar,Size=UDim2.new(1,0,0,78),BackgroundTransparency=1})
+local LogoPulse=New("Frame",{Parent=LogoArea,AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(31,33),Size=UDim2.fromOffset(34,34),BackgroundTransparency=1},{Corner("full"),Stroke(T.Accent,1.5,1)})
+local Logo=New("Frame",{Parent=LogoArea,Position=UDim2.fromOffset(14,16),Size=UDim2.fromOffset(34,34),BackgroundColor3=T.White},{Corner("full"),New("UIGradient",{Rotation=45,Color=ColorSequence.new(Color3.fromRGB(255,75,105),Color3.fromRGB(140,12,36))})})
+Seg(Logo,13.5,16.5,17,3,-65); Seg(Logo,20.5,16.5,17,3,65); Seg(Logo,17,21,7,2.5,0)
+Label({Parent=LogoArea,Position=UDim2.fromOffset(56,15),Size=UDim2.fromOffset(110,16),RichText=true,Font=T.Bold,TextSize=15,Text='<font color="#EB2646">ASTRA</font>  HUB'})
+Label({Parent=LogoArea,Position=UDim2.fromOffset(56,32),Size=UDim2.fromOffset(110,10),Font=T.Medium,TextSize=8,TextColor3=T.Sub,Text="A HERO'S DESTINY"})
+New("Frame",{Parent=LogoArea,Position=UDim2.fromOffset(56,46),Size=UDim2.fromOffset(0,13),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=T.AccentDim},{Corner(3),New("UIPadding",{PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5)}),Label({Size=UDim2.fromScale(0,1),AutomaticSize=Enum.AutomaticSize.X,Font=T.Bold,TextSize=8,TextColor3=Color3.fromRGB(255,170,185),Text="BUILD v30  |  CLEAN"})})
+New("Frame",{Parent=Sidebar,Position=UDim2.fromOffset(14,78),Size=UDim2.new(1,-28,0,1),BackgroundColor3=T.Stroke,BorderSizePixel=0})
+task.spawn(function()
+    while Gui.Parent do
+        LogoPulse.Size=UDim2.fromOffset(34,34)
+        LogoPulse.UIStroke.Transparency=.1
+        Tween(LogoPulse,1.6,{Size=UDim2.fromOffset(54,54)},Enum.EasingStyle.Quad)
+        Tween(LogoPulse.UIStroke,1.6,{Transparency=1},Enum.EasingStyle.Quad)
+        task.wait(2.4)
+    end
+end)
+local TabHolder=New("Frame",{Parent=Sidebar,Position=UDim2.fromOffset(0,92),Size=UDim2.new(1,0,1,-130),BackgroundTransparency=1})
+local Highlight=New("Frame",{Parent=TabHolder,Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-16,0,34),BackgroundColor3=T.Row},{Corner(6),New("UIGradient",{Transparency=NumberSequence.new(0,.85)})})
+local Indicator=New("Frame",{Parent=TabHolder,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,0,7),Size=UDim2.fromOffset(3,20),BackgroundColor3=T.Accent,BorderSizePixel=0,ZIndex=3},{Corner(2),Stroke(T.Accent,2,.7)})
+Label({Parent=Sidebar,AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,14,1,-12),Size=UDim2.new(1,-20,0,10),TextSize=8,Font=T.Medium,TextColor3=T.Dim,Text="VERSION 30.0  ·  SPECTRA"})
+
+local Content=New("Frame",{Parent=Main,Position=UDim2.fromOffset(SIDE,0),Size=UDim2.new(1,-SIDE,1,0),BackgroundTransparency=1})
+local TopBar=New("Frame",{Parent=Content,Size=UDim2.new(1,0,0,44),BackgroundTransparency=1})
+local Title=Label({Parent=TopBar,Position=UDim2.fromOffset(18,0),Size=UDim2.new(1,-100,1,0),Font=T.Bold,TextSize=15,Text=""})
+local function TopButton(kind,xOff,hoverColor)
+    local b=New("TextButton",{Parent=TopBar,AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(1,xOff,.5,0),Size=UDim2.fromOffset(26,26),BackgroundColor3=hoverColor,BackgroundTransparency=1,Text="",AutoButtonColor=false},{Corner(6)})
+    local ic=MakeIcon(kind,b,T.Sub,14)
+    ic.Frame.AnchorPoint=Vector2.new(.5,.5); ic.Frame.Position=UDim2.fromScale(.5,.5)
+    b.MouseEnter:Connect(function() Tween(b,.2,{BackgroundTransparency=0}); ic:SetColor(T.White,.2) if kind=="close" then Tween(ic.Frame,.35,{Rotation=90}) end end)
+    b.MouseLeave:Connect(function() Tween(b,.2,{BackgroundTransparency=1}); ic:SetColor(T.Sub,.2) if kind=="close" then Tween(ic.Frame,.35,{Rotation=0}) end end)
+    return b
+end
+local CloseBtn=TopButton("close",-12,T.Accent)
+local MinBtn=TopButton("minimize",-42,T.Row)
+local Pages=New("Frame",{Parent=Content,Position=UDim2.fromOffset(0,44),Size=UDim2.new(1,0,1,-44),BackgroundTransparency=1})
+local Window,Tabs,Current={},{},nil
+
+local function NewColumn(page,side)
+    return New("ScrollingFrame",{Parent=page,Position=side==1 and UDim2.fromOffset(16,0) or UDim2.new(.5,6,0,0),Size=UDim2.new(.5,-22,1,-10),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=T.Accent,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},{
+        New("UIListLayout",{Padding=UDim.new(0,14),SortOrder=Enum.SortOrder.LayoutOrder}),
+        New("UIPadding",{PaddingRight=UDim.new(0,6),PaddingBottom=UDim.new(0,10)})})
+end
+
+function Window:Select(tab)
+    if Current==tab then return end
+    ClosePopup()
+    local old=Current; Current=tab
+    if old then
+        old.Icon:SetColor(T.Sub,.25)
+        Tween(old.Label,.25,{TextColor3=T.Sub,Position=UDim2.fromOffset(48,0)})
+        local op=old.Page
+        Tween(op,.15,{GroupTransparency=1,Position=UDim2.fromOffset(0,-6)}).Completed:Connect(function()
+            if Current~=old then op.Visible=false end
+        end)
+    end
+    tab.Icon:SetColor(T.White,.25)
+    Tween(tab.Label,.25,{TextColor3=T.White,Position=UDim2.fromOffset(52,0)})
+    local y=(tab.Index-1)*38
+    Tween(Highlight,.4,{Position=UDim2.fromOffset(8,y)})
+    Tween(Indicator,.45,{Position=UDim2.new(1,0,0,y+7)},Enum.EasingStyle.Back)
+    Tween(Title,.12,{TextTransparency=1}).Completed:Connect(function()
+        Title.Text=Current and Current.Name or ""
+        Tween(Title,.25,{TextTransparency=0})
+    end)
+    local p=tab.Page
+    p.Visible=true; p.GroupTransparency=1; p.Position=UDim2.fromOffset(0,12)
+    Tween(p,.4,{GroupTransparency=0,Position=UDim2.fromOffset(0,0)},nil,nil,.06)
+end
+
+function Window:AddTab(name,icon)
+    local i=#Tabs+1
+    local btn=New("TextButton",{Parent=TabHolder,AutoButtonColor=false,Text="",BackgroundTransparency=1,Position=UDim2.fromOffset(0,(i-1)*38),Size=UDim2.new(1,0,0,34),ZIndex=2})
+    local ic=MakeIcon(icon,btn,T.Sub,16,T.Sidebar)
+    ic.Frame.AnchorPoint=Vector2.new(0,.5); ic.Frame.Position=UDim2.new(0,20,.5,0)
+    local lbl=Label({Parent=btn,Position=UDim2.fromOffset(48,0),Size=UDim2.new(1,-48,1,0),Font=T.Medium,TextSize=13,TextColor3=T.Sub,Text=name})
+    local page=New("CanvasGroup",{Parent=Pages,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false,GroupTransparency=1})
+    local tab={Name=name,Button=btn,Icon=ic,Label=lbl,Page=page,Index=i}
+    tab.LeftCol,tab.RightCol=NewColumn(page,1),NewColumn(page,2)
+    function tab:Section(side,title)
+        local col=(side=="Right") and tab.RightCol or tab.LeftCol
+        local sec=New("Frame",{Parent=col,LayoutOrder=#col:GetChildren(),Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1})
+        New("UIListLayout",{Parent=sec,Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder})
+        Label({Parent=sec,LayoutOrder=0,Size=UDim2.new(1,0,0,24),Font=T.Medium,TextSize=12,TextColor3=T.Sub,Text=title})
+        return SectionAPI(sec)
+    end
+    btn.MouseButton1Click:Connect(function() Window:Select(tab) end)
+    table.insert(Tabs,tab)
+    if not Current then Window:Select(tab) end
+    return tab
+end
+
+local dragging,dragStart,startPos=false,nil,nil
+local function HookDrag(obj)
+    obj.InputBegan:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+            dragging,dragStart,startPos=true,input.Position,Holder.Position
+            input.Changed:Connect(function()
+                if input.UserInputState==Enum.UserInputState.End then dragging=false end
+            end)
+        end
+    end)
+end
+HookDrag(LogoArea); HookDrag(TopBar)
+table.insert(Conns,UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+        local d=input.Position-dragStart
+        Tween(Holder,.14,{Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)},Enum.EasingStyle.Quad)
+    end
+end))
+
+local Visible,Minimized=false,false
+local function SetVisible(v)
+    Visible=v
+    if v then
+        Holder.Visible=true
+        Tween(Scale,.5,{Scale=1},Enum.EasingStyle.Back)
+        Tween(Main,.3,{GroupTransparency=0})
+        Tween(OutlineStroke,.3,{Transparency=0})
+        for _,s in ipairs(Shadows) do Tween(s[1],.45,{BackgroundTransparency=s[2]}) end
     else
-        local ok2 = pcall(function() local f = Instance.new("Folder"); f.Parent = game:GetService("CoreGui"); f:Destroy() end)
-        if ok2 then GuiParent = game:GetService("CoreGui") else GuiParent = PlayerGui end
+        ClosePopup()
+        Tween(Scale,.25,{Scale=.9},Enum.EasingStyle.Quad,Enum.EasingDirection.In)
+        Tween(Main,.22,{GroupTransparency=1})
+        Tween(OutlineStroke,.22,{Transparency=1})
+        for _,s in ipairs(Shadows) do Tween(s[1],.22,{BackgroundTransparency=1}) end
+        task.delay(.26,function() if not Visible then Holder.Visible=false end end)
     end
 end
-local Old = GuiParent:FindFirstChild("VerbalHubUI")
-if Old then Old:Destroy() end
-
-local Gui = new("ScreenGui", {Name = "VerbalHubUI", ResetOnSpawn = false, IgnoreGuiInset = true,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999, Parent = GuiParent})
-
-local ToastHolder = new("Frame", {AnchorPoint = Vector2.new(1,1), Position = UDim2.new(1,-20,1,-20),
-    Size = UDim2.fromOffset(290,400), BackgroundTransparency = 1, Parent = Gui},
-    {new("UIListLayout", {VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0,8), SortOrder = Enum.SortOrder.LayoutOrder})})
-local function notify(title, msg, col)
-    col = col or T.Green
-    local holder = new("Frame", {Size = UDim2.fromOffset(290,64), BackgroundTransparency = 1, Parent = ToastHolder})
-    local f = new("Frame", {Position = UDim2.fromOffset(320,0), Size = UDim2.fromScale(1,1),
-        BackgroundColor3 = T.Card, Parent = holder}, {corner(10), stroke(col,1.2,.4)})
-    new("Frame", {Position = UDim2.fromOffset(8,12), Size = UDim2.new(0,3,1,-24), BackgroundColor3 = col, BorderSizePixel = 0, Parent = f}, {corner(2)})
-    mkLabel(f, title, 14, T.Text, Bold, {Position = UDim2.fromOffset(20,10)})
-    mkLabel(f, msg, 12, T.Sub, Regular, {Position = UDim2.fromOffset(20,32), Size = UDim2.new(1,-30,0,16), TextTruncate = Enum.TextTruncate.AtEnd})
-    local prog = new("Frame", {Position = UDim2.new(0,10,1,-3), Size = UDim2.new(1,-20,0,2), BackgroundColor3 = col, BorderSizePixel = 0, Parent = f})
-    tween(f, .45, {Position = UDim2.fromOffset(0,0)}, Enum.EasingStyle.Back)
-    tween(prog, 3, {Size = UDim2.new(0,0,0,2)}, Enum.EasingStyle.Linear)
-    task.delay(3, function()
-        tween(f, .35, {Position = UDim2.fromOffset(320,0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.In).Completed:Wait()
-        holder:Destroy()
+MinBtn.MouseButton1Click:Connect(function()
+    Minimized=not Minimized; ClosePopup()
+    Tween(Holder,.45,{Size=Minimized and UDim2.fromOffset(W,78) or UDim2.fromOffset(W,H)})
+end)
+CloseBtn.MouseButton1Click:Connect(function()
+    SetVisible(false)
+    task.delay(.3,function()
+        for _,c in ipairs(Conns) do c:Disconnect() end
+        Gui:Destroy()
     end)
-end
+end)
+table.insert(Conns,UserInputService.InputBegan:Connect(function(input,gp)
+    if gp then return end
+    if input.KeyCode==T.ToggleKey then SetVisible(not Visible) end
+end))
 
-local function iconButton(parent, name, size, pos, color, bg, iconScale)
-    local b = new("TextButton", {Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(size, size),
-        Position = pos, BackgroundColor3 = bg or T.White, BackgroundTransparency = bg and 0 or 1, Parent = parent},
-        {corner(bg and 5 or 8)})
-    local sc = new("UIScale", {Parent = b})
-    local ic = icon(name, b, math.floor(size*(iconScale or .58)), color or T.Text)
-    ic.AnchorPoint = Vector2.new(.5,.5); ic.Position = UDim2.fromScale(.5,.5)
-    b.MouseEnter:Connect(function() tween(b, .2, {BackgroundTransparency = bg and .25 or .88}) end)
-    b.MouseLeave:Connect(function() tween(b, .2, {BackgroundTransparency = bg and 0 or 1}); tween(sc, .2, {Scale = 1}) end)
-    b.MouseButton1Down:Connect(function() tween(sc, .12, {Scale = .86}) end)
-    b.MouseButton1Up:Connect(function() tween(sc, .35, {Scale = 1}, Enum.EasingStyle.Back) end)
-    return b, ic
-end
+--==== CONTENT ====
+local FarmTab=Window:AddTab("Farm","combat")
+local MobTab=Window:AddTab("Mob / Boss","view")
+local SkillTab=Window:AddTab("Skills","eye")
+local InfoTab=Window:AddTab("Info","configs")
 
-local W, H = 1040, 640
-local Main = new("Frame", {Name = "Main", AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5),
-    Size = UDim2.fromOffset(W,H), BackgroundColor3 = T.Glass, BackgroundTransparency = .28,
-    ClipsDescendants = true, Visible = true, Parent = Gui},
-    {corner(26), stroke(T.White,2,.35)})
-local MainScale = new("UIScale", {Scale = 1, Parent = Main})
-local maximized = false
-local function fitScale()
-    local vp = workspace.CurrentCamera.ViewportSize
-    if maximized then return math.min(vp.X*.97/W, vp.Y*.97/H) end
-    return math.min(1, vp.X*.92/W, vp.Y*.92/H)
-end
-MainScale.Scale = fitScale()
-
-local Sidebar = new("Frame", {Position = UDim2.fromOffset(12,12), Size = UDim2.fromOffset(200,616),
-    BackgroundTransparency = 1, Parent = Main})
-
-local LogoCard = new("Frame", {Size = UDim2.fromOffset(200,108), BackgroundColor3 = T.Side, Parent = Sidebar},
-    {corner(16), stroke(T.White,1,.85)})
-icon("home", LogoCard, 44, T.Text, UDim2.fromOffset(18,32))
-mkLabel(LogoCard, "ASTRA HUB", 16, T.Text, Medium, {Position = UDim2.fromOffset(74,36)})
-mkLabel(LogoCard, "A HERO'S DESTINY", 9, T.Dim, Regular, {Position = UDim2.fromOffset(74,58)})
-
-local NavCard = new("Frame", {Position = UDim2.fromOffset(0,116), Size = UDim2.fromOffset(200,380),
-    BackgroundColor3 = T.White, Parent = Sidebar},
-    {corner(16), stroke(T.White,1,.8), gradient(T.Nav1, T.Nav2, 90)})
-
-local NavList = new("ScrollingFrame", {Position = UDim2.fromOffset(6,10), Size = UDim2.new(1,-12,1,-20),
-    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, ScrollBarImageColor3 = T.Sub,
-    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = NavCard},
-    {new("UIListLayout", {Padding = UDim.new(0,4), SortOrder = Enum.SortOrder.LayoutOrder})})
-
-local activeNav
-local function setNav(item)
-    if activeNav == item then return end
-    if activeNav then
-        tween(activeNav.btn, .25, {BackgroundTransparency = 1})
-        tween(activeNav.bar, .25, {Size = UDim2.fromOffset(3,0)})
-        tween(activeNav.text, .25, {TextColor3 = T.Sub})
-    end
-    activeNav = item
-    tween(item.btn, .25, {BackgroundTransparency = .1})
-    tween(item.bar, .4, {Size = UDim2.fromOffset(3,26)}, Enum.EasingStyle.Back)
-    tween(item.text, .25, {TextColor3 = T.Text})
-end
-
-local function navItem(parent, order, iconName, text, onClick)
-    local btn = new("TextButton", {Text = "", AutoButtonColor = false, LayoutOrder = order,
-        Size = UDim2.new(1,-6,0,50), BackgroundColor3 = T.Dark, BackgroundTransparency = 1, Parent = parent},
-        {corner(8)})
-    local bar = new("Frame", {AnchorPoint = Vector2.new(0,.5), Position = UDim2.new(0,6,.5,0),
-        Size = UDim2.fromOffset(3,0), BackgroundColor3 = T.White, BorderSizePixel = 0, Parent = btn}, {corner(2)})
-    icon(iconName, btn, 20, T.Sub, UDim2.fromOffset(20,15))
-    local tx = mkLabel(btn, text, 15, T.Sub, Regular, {Position = UDim2.fromOffset(50,14), Size = UDim2.fromOffset(120,22), TextTruncate = Enum.TextTruncate.AtEnd})
-    local item = {btn = btn, bar = bar, text = tx}
-    btn.MouseEnter:Connect(function() if activeNav ~= item then tween(btn, .2, {BackgroundTransparency = .6}) end end)
-    btn.MouseLeave:Connect(function() if activeNav ~= item then tween(btn, .2, {BackgroundTransparency = 1}) end end)
-    btn.MouseButton1Click:Connect(function()
-        setNav(item)
-        if onClick then onClick() end
-    end)
-    return item
-end
-
-local Profile = new("Frame", {Position = UDim2.fromOffset(0,504), Size = UDim2.fromOffset(200,58),
-    BackgroundColor3 = Color3.fromRGB(104,94,112), Parent = Sidebar}, {corner(14), stroke(T.White,1,.85)})
-new("Frame", {Position = UDim2.fromOffset(40,39), Size = UDim2.fromOffset(10,10), BackgroundColor3 = T.Green,
-    Parent = Profile}, {corner(5), stroke(Color3.fromRGB(104,94,112),2)})
-mkLabel(Profile, LocalPlayer.DisplayName, 14, T.Text, Medium, {Position = UDim2.fromOffset(60,11), Size = UDim2.fromOffset(130,18), TextTruncate = Enum.TextTruncate.AtEnd})
-mkLabel(Profile, "@"..LocalPlayer.Name, 12, T.Dim, Regular, {Position = UDim2.fromOffset(60,30), Size = UDim2.fromOffset(130,16), TextTruncate = Enum.TextTruncate.AtEnd})
-
-local Content = new("Frame", {Position = UDim2.fromOffset(222,12), Size = UDim2.fromOffset(806,560),
-    BackgroundColor3 = T.White, Parent = Main}, {corner(14), gradient(T.Panel1, T.Panel2, 90)})
-local BorderStroke = new("UIStroke", {Thickness = 2.5, Color = T.White, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Content})
-local BorderGrad = new("UIGradient", {Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(40,220,90)),
-    ColorSequenceKeypoint.new(.5, Color3.fromRGB(190,255,140)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(40,220,90)),
-}), Parent = BorderStroke})
-
-local TopBar = new("Frame", {Size = UDim2.fromOffset(806,72), BackgroundTransparency = 1, Parent = Content})
-new("Frame", {Position = UDim2.fromOffset(0,72), Size = UDim2.fromOffset(806,1), BackgroundColor3 = T.White,
-    BackgroundTransparency = .85, BorderSizePixel = 0, Parent = Content})
-local tSidebar = iconButton(TopBar, "sidebar", 36, UDim2.fromOffset(14,18), T.Text)
-local TitleLbl = mkLabel(TopBar, "Auto Farm", 19, T.Text, Medium, {Position = UDim2.fromOffset(134,10)})
-local SubLbl = mkLabel(TopBar, "Farm, Quest & Skills", 14, T.Sub, Regular, {Position = UDim2.fromOffset(134,40), Size = UDim2.fromOffset(280,18)})
-
-local Ver = new("TextLabel", {Position = UDim2.fromOffset(420,20), Size = UDim2.fromOffset(58,26),
-    BackgroundColor3 = T.Dark, BackgroundTransparency = .3, Text = "v29", TextSize = 11, Font = Medium,
-    TextColor3 = T.Sub, Parent = TopBar}, {corner(13), stroke(T.Sub,1,.5)})
-
-local Toolbar = new("Frame", {Position = UDim2.fromOffset(806-262-14,14), Size = UDim2.fromOffset(262,44),
-    BackgroundTransparency = 1, Parent = TopBar}, {corner(10), stroke(T.White,1.2,.45)})
-local toolNames = {"shield","expand","search","compress","chevrons"}
-local tools = {}
-for i, n in ipairs(toolNames) do
-    tools[n] = iconButton(Toolbar, n, 34, UDim2.fromOffset(6+(i-1)*36,5), T.Text)
-end
-
-local TabBar = new("Frame", {Position = UDim2.fromOffset(8,80), Size = UDim2.fromOffset(790,40),
-    BackgroundColor3 = Color3.fromRGB(70,62,78), BackgroundTransparency = .35, Parent = Content}, {corner(10)})
-local TabPill = new("Frame", {Position = UDim2.fromOffset(6,5), Size = UDim2.fromOffset(120,30),
-    BackgroundColor3 = T.Dark, Parent = TabBar}, {corner(15), stroke(T.White,1,.9)})
-local tabNames = {"Farm", "Mob/Boss", "Skills", "Info"}
-local tabButtons = {}
-for i, n in ipairs(tabNames) do
-    local b = new("TextButton", {Text = n, AutoButtonColor = false, Font = Medium, TextSize = 14,
-        TextColor3 = i == 1 and T.Text or T.Sub, BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(6+(i-1)*126,5), Size = UDim2.fromOffset(120,30), Parent = TabBar})
-    tabButtons[i] = b
-end
-
-local PagesHolder = new("Frame", {Position = UDim2.fromOffset(0,126), Size = UDim2.fromOffset(806,430),
-    BackgroundTransparency = 1, ClipsDescendants = true, Parent = Content})
-local Pages = {}
-for i = 1, 4 do
-    Pages[i] = new("Frame", {Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = i == 1, Parent = PagesHolder})
-end
-
-local currentTab = 1
-local function switchTab(i)
-    i = math.clamp(i, 1, #Pages)
-    if i == currentTab then return end
-    local dir = i > currentTab and 1 or -1
-    for j, p in ipairs(Pages) do if j ~= i then p.Visible = false end end
-    Pages[i].Position = UDim2.fromOffset(40*dir, 0)
-    Pages[i].Visible = true
-    tween(Pages[i], .45, {Position = UDim2.fromOffset(0,0)})
-    currentTab = i
-    tween(TabPill, .45, {Position = UDim2.fromOffset(tabButtons[i].Position.X.Offset, 5)}, Enum.EasingStyle.Quint)
-    for j, tb in ipairs(tabButtons) do tween(tb, .25, {TextColor3 = j == i and T.Text or T.Sub}) end
-end
-for i, b in ipairs(tabButtons) do b.MouseButton1Click:Connect(function() switchTab(i) end) end
-
--- Components
-local function compScroll(parent)
-    return new("ScrollingFrame", {Size = UDim2.new(1,-6,1,0), BackgroundTransparency = 1,
-        BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = T.Sub, CanvasSize = UDim2.new(),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = parent}, {
-        new("UIListLayout", {Padding = UDim.new(0,10), SortOrder = Enum.SortOrder.LayoutOrder}),
-        new("UIPadding", {PaddingLeft = UDim.new(0,20), PaddingRight = UDim.new(0,20),
-            PaddingTop = UDim.new(0,10), PaddingBottom = UDim.new(0,16)}),
-    })
-end
-local compOrder = 0
-local function compBase(parent, h)
-    compOrder += 1
-    return new("Frame", {LayoutOrder = compOrder, Size = UDim2.new(1,0,0,h), BackgroundColor3 = T.Card,
-        BackgroundTransparency = .05, Parent = parent}, {corner(10), stroke(T.White,1,.92)})
-end
-local function SectionLbl(parent, text)
-    compOrder += 1
-    mkLabel(parent, text, 13, T.Sub, Bold, {LayoutOrder = compOrder, Size = UDim2.new(1,0,0,20)})
-end
-local function Toggle(parent, text, default, cb)
-    local f = compBase(parent, 52)
-    mkLabel(f, text, 14, T.Text, Medium, {Position = UDim2.fromOffset(16,15)})
-    local sw = new("TextButton", {Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1,.5),
-        Position = UDim2.new(1,-16,.5,0), Size = UDim2.fromOffset(46,24), BackgroundColor3 = T.Dark,
-        Parent = f}, {corner(12), stroke(T.White,1,.8)})
-    local knob = new("Frame", {AnchorPoint = Vector2.new(0,.5), Position = UDim2.new(0,3,.5,0),
-        Size = UDim2.fromOffset(18,18), BackgroundColor3 = T.Sub, Parent = sw}, {corner(9)})
-    local state = default
-    local function render(t)
-        tween(sw, t, {BackgroundColor3 = state and T.Green or T.Dark})
-        tween(knob, t, {Position = state and UDim2.new(1,-21,.5,0) or UDim2.new(0,3,.5,0),
-            BackgroundColor3 = state and T.White or T.Sub}, Enum.EasingStyle.Back)
-    end
-    render(0)
-    sw.MouseButton1Click:Connect(function()
-        state = not state
-        render(.3)
-        task.spawn(cb, state)
-    end)
-end
-local function Slider(parent, text, min, max, default, suffix, cb)
-    local f = compBase(parent, 66)
-    mkLabel(f, text, 14, T.Text, Medium, {Position = UDim2.fromOffset(16,12)})
-    local val = mkLabel(f, tostring(default)..suffix, 13, T.Green, Medium, {AnchorPoint = Vector2.new(1,0),
-        Position = UDim2.new(1,-16,0,12), Size = UDim2.fromOffset(100,18), TextXAlignment = Enum.TextXAlignment.Right})
-    local track = new("TextButton", {Text = "", AutoButtonColor = false, Position = UDim2.fromOffset(16,44),
-        Size = UDim2.new(1,-32,0,6), BackgroundColor3 = Color3.fromRGB(44,40,52), Parent = f}, {corner(3)})
-    local rel0 = (default - min) / (max - min)
-    local fill = new("Frame", {Size = UDim2.fromScale(rel0,1), BackgroundColor3 = T.Green, BorderSizePixel = 0, Parent = track}, {corner(3)})
-    local knob = new("Frame", {AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(1,.5),
-        Size = UDim2.fromOffset(16,16), BackgroundColor3 = T.White, Parent = fill}, {corner(8), stroke(T.Green,2)})
-    local dragging = false
-    local function set(px)
-        local rel = math.clamp((px - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-        local v = math.floor(min + (max - min)*rel + .5)
-        tween(fill, .08, {Size = UDim2.fromScale(rel,1)})
-        val.Text = tostring(v)..suffix
-        cb(v)
-    end
-    track.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; set(input.Position.X)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            set(input.Position.X)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
-end
-local function Button(parent, text, iconName, cb)
-    compOrder += 1
-    local b = new("TextButton", {LayoutOrder = compOrder, Text = "", AutoButtonColor = false,
-        Size = UDim2.new(1,0,0,46), BackgroundColor3 = T.Card, BackgroundTransparency = .05, Parent = parent},
-        {corner(10), stroke(T.White,1,.92)})
-    icon(iconName, b, 18, T.Green, UDim2.fromOffset(16,14))
-    mkLabel(b, text, 14, T.Text, Medium, {Position = UDim2.fromOffset(44,13)})
-    icon("chevRight", b, 14, T.Dim, UDim2.new(1,-30,0,16))
-    b.MouseEnter:Connect(function() tween(b, .2, {BackgroundColor3 = Color3.fromRGB(26,24,32)}) end)
-    b.MouseLeave:Connect(function() tween(b, .2, {BackgroundColor3 = T.Card}) end)
-    b.MouseButton1Click:Connect(function() task.spawn(cb) end)
-end
-
---==== Dropdown (Verbal style) ====
-local function Dropdown(parent, text, getOptions, default, cb)
-    local f = compBase(parent, 56)
-    mkLabel(f, text, 13, T.Dim, Regular, {Position = UDim2.fromOffset(16,8)})
-    local btn = new("TextButton", {Text = tostring(default or "Any") .. "  ▾", AutoButtonColor = false,
-        Position = UDim2.fromOffset(16,28), Size = UDim2.new(1,-32,0,30),
-        BackgroundColor3 = T.Dark, TextColor3 = T.Text, Font = Medium, TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = f}, {corner(6)})
-    btn.MouseButton1Click:Connect(function()
-        local options = getOptions()
-        local idx = 1
-        local function nextOpt()
-            btn.Text = tostring(options[idx]) .. "  ▾"
-            cb(options[idx])
-        end
-        nextOpt()
-        idx = (idx % #options) + 1
-    end)
-end
-
---==== PAGE 1: FARM ====
-local P1Scroll = compScroll(Pages[1])
-SectionLbl(P1Scroll, "AUTO FARM")
-Toggle(P1Scroll, "Auto Quest", false, function(v)
-    Hub.Flags.AutoQuest = v
+-- FARM LEFT
+local farm=FarmTab:Section("Left","Auto Farm")
+farm:Toggle("Auto Quest",false,{Callback=function(v)
+    Hub.Flags.AutoQuest=v
     if v then task.spawn(function() task.wait(0.3); fireQuest() end) end
-end)
-Toggle(P1Scroll, "Auto Farm Mobs", false, function(v) Hub.Flags.AutoFarm = v end)
-Toggle(P1Scroll, "Bring Mobs", false, function(v) Hub.Flags.BringMobs = v end)
-Toggle(P1Scroll, "Auto Punch", false, function(v) Hub.Flags.AutoPunch = v end)
-Toggle(P1Scroll, "Auto Skills (Q/E/R/C)", false, function(v) Hub.Flags.AutoSkills = v end)
-Slider(P1Scroll, "WalkSpeed", 16, 300, 16, "", function(v) Hub.Flags.WalkSpeed = v end)
-SectionLbl(P1Scroll, "ACTIONS")
-Button(P1Scroll, "Open Quest Now", "bolt", function() fireQuest(); notify("Quest","Fired",T.Green) end)
-Button(P1Scroll, "Attack Nearest Once", "shield", function()
-    local m = findFarmMob()
-    if m then punchAt(m); notify("Attack","Punched "..m.Name,T.Orange) end
-end)
-Button(P1Scroll, "Use Skills Once", "bolt", function() useSkills(); notify("Skills","Q/E/R/C",T.Purple) end)
+end})
+farm:Dropdown("Quest ID",function()
+    local opts={} for i=1,30 do table.insert(opts,"GetQuest "..i) end return opts
+end,"GetQuest 1",function(opt) Hub.Flags.QuestIdx=tonumber(opt:match("%d+")) or 1 end)
+farm:Dropdown("Quest Mode",function() return {"Sequential","Fixed"} end,"Sequential",function(opt) Hub.Flags.QuestMode=opt end)
+farm:Toggle("Auto Farm Mobs",false,{Callback=function(v) Hub.Flags.AutoFarm=v end})
+farm:Toggle("Bring Mobs",false,{Callback=function(v) Hub.Flags.BringMobs=v end})
+farm:Toggle("Auto Punch",false,{Callback=function(v) Hub.Flags.AutoPunch=v end})
+farm:Toggle("Auto Skills (Q/E/R/C)",false,{Callback=function(v) Hub.Flags.AutoSkills=v end})
+farm:Slider("WalkSpeed",16,300,16,"",function(v) Hub.Flags.WalkSpeed=v end)
 
---==== PAGE 2: MOB / BOSS (Standoff + Direction + Target) ====
-local P2Scroll = compScroll(Pages[2])
-SectionLbl(P2Scroll, "TARGET")
-Button(P2Scroll, "Target Mob (Normal)", "target", function()
-    local mobs = mobNames(true)
-    local opts = { "Any" }
-    for _, n in ipairs(mobs) do table.insert(opts, n) end
-    local current = Hub.Flags.MobName
-    local idx = 1
-    for i, o in ipairs(opts) do if o == current then idx = i; break end end
-    idx = (idx % #opts) + 1
-    Hub.Flags.MobName = (opts[idx] == "Any") and "" or opts[idx]
-    notify("Target Mob", opts[idx], T.Orange)
+-- FARM RIGHT
+local farmAct=FarmTab:Section("Right","Actions")
+farmAct:Button("Open Quest Now",function() fireQuest(); print("[Astra] Quest fired:", Hub.Flags.QuestIdx) end)
+farmAct:Button("Attack Nearest Once",function()
+    local m=findFarmMob()
+    if m then punchAt(m); print("[Astra] Punched", m.Name) end
 end)
-Button(P2Scroll, "Target Boss", "star", function()
-    local _, bosses = mobNames(true)
-    local opts = { "None" }
-    for _, n in ipairs(bosses) do table.insert(opts, n) end
-    local current = Hub.Flags.MobName
-    local idx = 1
-    for i, o in ipairs(opts) do if o == current then idx = i; break end end
-    idx = (idx % #opts) + 1
-    if opts[idx] ~= "None" then
-        Hub.Flags.MobName = opts[idx]
-    end
-    notify("Target Boss", opts[idx], T.Yellow)
-end)
+farmAct:Button("Use Skills Once",function() useSkills() end)
 
-SectionLbl(P2Scroll, "WARP SETTINGS")
-Button(P2Scroll, "Warp Direction: " .. Hub.Flags.Direction, "expand", function()
-    local dirs = { "Front", "Back", "Left", "Right", "Above", "Below" }
-    local idx = 1
-    for i, d in ipairs(dirs) do if d == Hub.Flags.Direction then idx = i; break end end
-    idx = (idx % #dirs) + 1
-    Hub.Flags.Direction = dirs[idx]
-    notify("Direction", dirs[idx], T.Purple)
-end)
-
-Slider(P2Scroll, "Standoff Distance", 3, 100, 8, " studs", function(v)
-    Hub.Flags.MeleeRange = v
-end)
-
-SectionLbl(P2Scroll, "ACTIONS")
-Button(P2Scroll, "Refresh Mob List", "search", function()
-    local mobs, bosses = mobNames(true)
+-- MOB / BOSS LEFT
+local mobSec=MobTab:Section("Left","Target")
+mobSec:Dropdown("Target Mob (Normal)",function()
+    local mobs=mobNames(true)
+    local opts={"Any"}
+    for _,n in ipairs(mobs) do table.insert(opts,n) end
+    return opts
+end,"Any",function(opt) Hub.Flags.MobName=(opt=="Any") and "" or opt end)
+mobSec:Dropdown("Target Boss",function()
+    local mobs,bosses=mobNames(true)
+    local opts={"None"}
+    for _,n in ipairs(bosses) do table.insert(opts,n) end
+    return opts
+end,"None",function(opt) if opt~="None" then Hub.Flags.MobName=opt end end)
+mobSec:Button("Refresh Mob List",function()
+    local mobs,bosses=mobNames(true)
+    skillBtnCache = {}
     print("[Astra] Mobs:"..#mobs.." Bosses:"..#bosses)
-    notify("Mob List", #mobs.." mobs / "..#bosses.." bosses", T.Green)
-    skillBtnCache = {}  -- clear cache ด้วย
 end)
 
---==== PAGE 3: SKILLS ====
-local P3Scroll = compScroll(Pages[3])
-SectionLbl(P3Scroll, "SKILL SETTINGS")
-Toggle(P3Scroll, "Auto Skills Loop", false, function(v) Hub.Flags.AutoSkills = v end)
-Slider(P3Scroll, "Skill Delay", 0.1, 3, 0.8, "s", function(v) Hub.Flags.SkillDelay = v end)
+-- MOB / BOSS RIGHT
+local warpSec=MobTab:Section("Right","Warp Settings")
+warpSec:Dropdown("Warp Direction",function()
+    return {"Front","Back","Left","Right","Above","Below"}
+end,"Front",function(opt) Hub.Flags.Direction=opt end)
+warpSec:Slider("Standoff Distance",3,100,8," studs",function(v) Hub.Flags.MeleeRange=v end)
 
-Button(P3Scroll, "Skill Method: " .. Hub.Flags.SkillMethod, "gear", function()
-    local methods = { "Key Press", "GUI Click", "Both" }
-    local idx = 1
-    for i, m in ipairs(methods) do if m == Hub.Flags.SkillMethod then idx = i; break end end
-    idx = (idx % #methods) + 1
-    Hub.Flags.SkillMethod = methods[idx]
-    notify("Skill Method", methods[idx], T.Green)
-end)
+-- SKILLS LEFT
+local sk=SkillTab:Section("Left","Auto Skill")
+sk:Toggle("Auto Skills Loop",false,{Callback=function(v) Hub.Flags.AutoSkills=v end})
+sk:Slider("Skill Delay",0.1,3,0.8,"s",function(v) Hub.Flags.SkillDelay=v end)
+sk:Dropdown("Skill Method",function() return {"Key Press","GUI Click","Both"} end,"Key Press",function(opt) Hub.Flags.SkillMethod=opt end)
+sk:Toggle("Skill Debug",false,{Callback=function(v) Hub.Flags.SkillDebug=v end})
 
-SectionLbl(P3Scroll, "SKILL PICKER")
-Toggle(P3Scroll, "Use Skill Q (1)", true, function(v) Hub.Flags.UseSkill[1] = v end)
-Toggle(P3Scroll, "Use Skill E (2)", true, function(v) Hub.Flags.UseSkill[2] = v end)
-Toggle(P3Scroll, "Use Skill R (3)", true, function(v) Hub.Flags.UseSkill[3] = v end)
-Toggle(P3Scroll, "Use Skill C (4)", true, function(v) Hub.Flags.UseSkill[4] = v end)
+-- SKILLS RIGHT (picker)
+local picker=SkillTab:Section("Right","Pick Skills")
+local pickerToggles = {}
+for i = 1, 4 do
+    pickerToggles[i] = picker:Toggle("Use Skill " .. i .. " (" .. SKILL_KEYS[i] .. ")", true, {Callback=function(v)
+        Hub.Flags.UseSkill[i] = v
+    end})
+end
 
-SectionLbl(P3Scroll, "TEST")
-Button(P3Scroll, "Test Press Q", "bolt", function() pressSkillKey("Q"); notify("Test","Q",T.Purple) end)
-Button(P3Scroll, "Test Press E", "bolt", function() pressSkillKey("E"); notify("Test","E",T.Purple) end)
-Button(P3Scroll, "Test Press R", "bolt", function() pressSkillKey("R"); notify("Test","R",T.Purple) end)
-Button(P3Scroll, "Test Press C", "bolt", function() pressSkillKey("C"); notify("Test","C",T.Purple) end)
-Button(P3Scroll, "Test Click Q", "bolt", function()
-    local b = findSkillButton("Q", true)
-    if b then
-        local ok = clickButton(b)
-        notify("Test Click Q", b:GetFullName().." fired="..tostring(ok), T.Green)
-    else
-        notify("Test Click Q", "Button NOT found", T.Red)
-    end
-end)
-
---==== PAGE 4: INFO ====
-local P4Scroll = compScroll(Pages[4])
-SectionLbl(P4Scroll, "STATUS")
-local statusLbl = mkLabel(P4Scroll, "Loading...", 14, T.Sub, Regular, {LayoutOrder = 99})
+-- INFO LEFT
+local infoSec=InfoTab:Section("Left","Status")
+local statusLbl=Label({Parent=infoSec:Holder(80),Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,0,0,80),TextSize=12,TextColor3=T.Sub,Text="Loading...",TextWrapped=true})
 task.spawn(function()
     while Hub.Running do
         local _, _, hum = getChar()
         local qa = questActive()
-        statusLbl.Text = string.format("HP:%d/%d  WS:%d  Quest:%s  MeleeRng:%d  Method:%s",
+        statusLbl.Text = string.format("HP: %d/%d  WS: %d\nQuest: %s  MeleeRng: %d  Direction: %s\nMethod: %s  Mob: %s",
             hum and hum.Health or 0, hum and hum.MaxHealth or 0, hum and hum.WalkSpeed or 0,
             qa and "active" or "none",
-            Hub.Flags.MeleeRange or 0,
-            Hub.Flags.SkillMethod or "?")
+            Hub.Flags.MeleeRange or 0, Hub.Flags.Direction or "?",
+            Hub.Flags.SkillMethod or "?",
+            Hub.Flags.MobName ~= "" and Hub.Flags.MobName or "Any")
         task.wait(1)
     end
 end)
-SectionLbl(P4Scroll, "DEBUG")
-Toggle(P4Scroll, "Skill Debug (log)", false, function(v) Hub.Flags.SkillDebug = v end)
-Button(P4Scroll, "Show State (log)", "search", function()
+
+-- INFO RIGHT
+local debugSec=InfoTab:Section("Right","Debug")
+debugSec:Button("Show State (log)",function()
     print("=== STATE ===")
     print("MeleeRange:", Hub.Flags.MeleeRange, "Direction:", Hub.Flags.Direction)
     print("SkillMethod:", Hub.Flags.SkillMethod, "SkillDelay:", Hub.Flags.SkillDelay)
@@ -955,80 +896,22 @@ Button(P4Scroll, "Show State (log)", "search", function()
     end
 end)
 
---==== NAV ====
-local FarmNav = navItem(NavList, 1, "bolt", "Auto Farm", function() switchTab(1) end)
-local MobNav  = navItem(NavList, 2, "target", "Mob / Boss", function() switchTab(2) end)
-local SkillNav= navItem(NavList, 3, "pulse", "Skills", function() switchTab(3) end)
-local InfoNav = navItem(NavList, 4, "user", "Info & Debug", function() switchTab(4) end)
-setNav(FarmNav)
-
-local function makeDraggable(handle, target)
-    local dragging, startPos, startInput
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging, startInput, startPos = true, input.Position, target.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local d = input.Position - startInput
-            tween(target, .12, {Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
-                startPos.Y.Scale, startPos.Y.Offset + d.Y)}, Enum.EasingStyle.Sine)
-        end
-    end)
-end
-makeDraggable(TopBar, Main)
-makeDraggable(LogoCard, Main)
-
-local visible = true
-local function setVisible(v)
-    if v == visible then return end
-    visible = v
-    if v then
-        Main.Visible = true
-        tween(MainScale, .5, {Scale = fitScale()}, Enum.EasingStyle.Back)
-    else
-        tween(MainScale, .3, {Scale = 0}, Enum.EasingStyle.Back, Enum.EasingDirection.In).Completed:Connect(function()
-            if not visible then Main.Visible = false end
-        end)
-    end
-end
-tools.compress.MouseButton1Click:Connect(function() setVisible(false) end)
-tools.expand.MouseButton1Click:Connect(function()
-    maximized = not maximized
-    tween(Main, .5, {Position = UDim2.fromScale(.5,.5)})
-    tween(MainScale, .5, {Scale = fitScale()}, Enum.EasingStyle.Quint)
-end)
-tools.shield.MouseButton1Click:Connect(function() notify("Status", "Running", T.Green) end)
-tools.search.MouseButton1Click:Connect(function() skillBtnCache = {}; notify("Cache", "Cleared skill button cache", T.Purple) end)
-tools.chevrons.MouseButton1Click:Connect(function()
-    local collapsed = not (Sidebar.Position.X.Offset < 0)
-    tween(Sidebar, .5, {Position = UDim2.fromOffset(collapsed and -200 or 12, 12)})
-    tween(Content, .5, {Position = UDim2.fromOffset(collapsed and 22 or 222, 12)})
-    tween(Main, .5, {Size = UDim2.fromOffset(collapsed and 1040-210 or 1040, 640)})
-end)
-UserInputService.InputBegan:Connect(function(input, gp)
-    if not gp and input.KeyCode == Enum.KeyCode.RightShift then setVisible(not visible) end
-end)
-
-notify("Astra Hub v29", "4 tabs + Standoff + Bug fixes", T.Green)
+SetVisible(true)
+return {Conns=Conns}
 end)
 
 if not uiOk then
-    warn("[Astra v29] UI ERROR: " .. tostring(uiErr))
+    warn("[Astra v30] UI ERROR: " .. tostring(uiErr))
     print(debug.traceback())
 else
-    print("[Astra v29] UI OK — Ready")
+    print("[Astra v30] UI OK — Ready")
 end
 
 function Hub.Stop()
     Hub.Running = false
     for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
     pcall(function()
-        local g = PlayerGui:FindFirstChild("VerbalHubUI")
+        local g = PlayerGui:FindFirstChild("SpectraUI")
         if g then g:Destroy() end
     end)
 end
