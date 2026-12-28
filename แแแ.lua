@@ -1,5 +1,5 @@
--- Astra Farm v30 — Spectra UI + Standoff + Skill Method + Bug fixes (no test buttons)
-print("[Astra v30] === STARTING ===")
+-- Astra Farm v31 — Quest fuzzy match + strict quest farming
+print("[Astra v31] === STARTING ===")
 if getgenv().Astra then pcall(getgenv().Astra.Stop) end
 local Hub = { Running = true, Flags = {
     WalkSpeed = 16, SkillDelay = 0.8, MobName = "", QuestIdx = 1, QuestMode = "Sequential",
@@ -14,7 +14,6 @@ local RunService       = game:GetService("RunService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local TweenService     = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local Lighting         = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui   = LocalPlayer:WaitForChild("PlayerGui")
@@ -28,9 +27,8 @@ end
 
 local CombatEvent = findRemote("CombatEvent")
 local QuestRemote = findRemote("Quest")
-print("[Astra v30] Combat:", CombatEvent, "Quest:", QuestRemote)
+print("[Astra v31] Combat:", CombatEvent, "Quest:", QuestRemote)
 
---==== SKILL KEYS ====
 local SKILL_KEYS = { "Q", "E", "R", "C" }
 
 local function pressSkillKey(keyName)
@@ -41,7 +39,6 @@ local function pressSkillKey(keyName)
     end)
 end
 
--- Bug fix: cache skill button lookup
 local skillBtnCache = {}
 local function findSkillButton(keyLabel, forceRefresh)
     if not forceRefresh and skillBtnCache[keyLabel] and skillBtnCache[keyLabel].Parent then
@@ -49,9 +46,7 @@ local function findSkillButton(keyLabel, forceRefresh)
     end
     for _, d in ipairs(PlayerGui:GetDescendants()) do
         if d:IsA("GuiButton") then
-            if (d.Text or ""):upper() == keyLabel then
-                skillBtnCache[keyLabel] = d; return d
-            end
+            if (d.Text or ""):upper() == keyLabel then skillBtnCache[keyLabel] = d; return d end
             for _, child in ipairs(d:GetDescendants()) do
                 if child:IsA("TextLabel") and (child.Text or ""):upper() == keyLabel then
                     skillBtnCache[keyLabel] = d; return d
@@ -102,7 +97,6 @@ local function useSkills()
     end
 end
 
---==== Helpers ====
 local function getChar()
     local c = LocalPlayer.Character
     if c then
@@ -119,7 +113,6 @@ local function questTarget()
     return t and t.Value or ""
 end
 
--- Bug fix: ถ้า Progress < Goal แต่ Target ว่าง → return false
 local function questActive()
     local q = LocalPlayer:FindFirstChild("Quest")
     if not q then return false end
@@ -189,12 +182,30 @@ local function mobNames(splitBoss)
     return all
 end
 
+--==== FUZZY MATCHING ====
+local function matchMobName(mobName, targetName)
+    if targetName == "" or targetName == "None" then return true end
+    local mLow = mobName:lower()
+    local tLow = targetName:lower()
+    if mLow == tLow then return true end
+    -- "Criminals" (target) → "Criminal" (mob)
+    if tLow:sub(-1) == "s" and mLow == tLow:sub(1, -2) then return true end
+    -- "Criminal" (mob) → "Criminals" (target)
+    if (mLow .. "s") == tLow then return true end
+    -- contains
+    if tLow:find(mLow, 1, true) then return true end
+    if mLow:find(tLow, 1, true) then return true end
+    -- mob ends with s
+    if mLow:sub(-1) == "s" and mLow:sub(1, -2) == tLow then return true end
+    return false
+end
+
 local function nearestMob(filter)
     local _, hrp = getChar()
     if not hrp then return nil end
     local best, bestD = nil, math.huge
     for _, m in ipairs(scanMobs()) do
-        if filter == "" or m.Name == filter then
+        if matchMobName(m.Name, filter) then
             local mh = m:FindFirstChild("HumanoidRootPart")
             if mh then
                 local d = (mh.Position - hrp.Position).Magnitude
@@ -205,14 +216,28 @@ local function nearestMob(filter)
     return best, bestD
 end
 
+--==== STRICT QUEST FARMING ====
 local function findFarmMob()
     local qt = questTarget()
     local qActive = questActive()
+
+    -- STRICT: quest active + target → ต้องฟามตาม Target เท่านั้น
     if qActive and qt ~= "" and qt ~= "None" then
         local m = nearestMob(qt)
         if m then return m, "Quest: " .. qt end
-        return nil, "Waiting for quest mob: " .. qt
+        return nil, "Waiting for quest mob: " .. qt .. " (no match)"
     end
+
+    -- quest active แต่ target ว่าง → fallback MobName
+    if qActive and (qt == "" or qt == "None") then
+        if Hub.Flags.MobName ~= "" then
+            local m = nearestMob(Hub.Flags.MobName)
+            if m then return m, "Fallback: " .. Hub.Flags.MobName end
+        end
+        return nil, "Quest active, no target"
+    end
+
+    -- ไม่มี quest → MobName หรือ Any
     if Hub.Flags.MobName ~= "" then
         local m = nearestMob(Hub.Flags.MobName)
         if m then return m, Hub.Flags.MobName end
@@ -274,8 +299,7 @@ local function punchAt(mob)
     local look = CFrame.lookAt(hrp.Position, hrp.Position + (flat.Magnitude > 0 and flat or hrp.CFrame.LookVector))
     local p, l, u, r = hrp.Position, look.LookVector, look.UpVector, look.RightVector
     pcall(function()
-        CombatEvent:FireServer("Punch", "Left",
-            p.X, p.Y, p.Z, l.X, l.Y, l.Z, u.X, u.Y, u.Z, r.X, r.Y, r.Z)
+        CombatEvent:FireServer("Punch", "Left", p.X, p.Y, p.Z, l.X, l.Y, l.Z, u.X, u.Y, u.Z, r.X, r.Y, r.Z)
     end)
     task.wait(0.02)
     pcall(function()
@@ -289,13 +313,11 @@ local function punchAt(mob)
     end)
 end
 
---==== Loops ====
 table.insert(Hub.Conns, RunService.Heartbeat:Connect(function()
     local _, _, hum = getChar()
     if hum and Hub.Flags.WalkSpeed then hum.WalkSpeed = Hub.Flags.WalkSpeed end
 end))
 
--- Auto Quest (bug fix: guard sequential retry)
 local lastQuestFire = 0
 local questRetryScheduled = false
 task.spawn(function()
@@ -327,8 +349,8 @@ task.spawn(function()
     end
 end)
 
--- Auto Farm (ใช้ Standoff + Direction)
 local lastFarmLog = 0
+local lastFilter = ""
 task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoFarm then
@@ -336,6 +358,10 @@ task.spawn(function()
                 local _, hrp = getChar()
                 if hrp then
                     local mob, filter = findFarmMob()
+                    if filter ~= lastFilter then
+                        print("[Farm] Target: " .. filter)
+                        lastFilter = filter
+                    end
                     if mob then
                         local mh = mob:FindFirstChild("HumanoidRootPart")
                         if mh then
@@ -366,7 +392,7 @@ task.spawn(function()
                     local tn = questTarget()
                     if tn == "" or tn == "None" then tn = Hub.Flags.MobName end
                     for _, m in ipairs(scanMobs()) do
-                        if tn == "" or m.Name == tn then
+                        if matchMobName(m.Name, tn) then
                             local mh = m:FindFirstChild("HumanoidRootPart")
                             if mh then
                                 mh.CFrame = hrp.CFrame * CFrame.new(0, 0, -3)
@@ -393,7 +419,6 @@ task.spawn(function()
     end
 end)
 
--- Auto Skills (bug fix: guard)
 task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoSkills then
@@ -405,9 +430,7 @@ task.spawn(function()
     end
 end)
 
---====================================================================
--- SPECTRA UI
---====================================================================
+--==== SPECTRA UI ====
 local uiOk, uiErr = pcall(function()
 local T = {
     Bg=Color3.fromRGB(16,16,19), Sidebar=Color3.fromRGB(11,11,13), Panel=Color3.fromRGB(21,21,25),
@@ -652,7 +675,7 @@ local Logo=New("Frame",{Parent=LogoArea,Position=UDim2.fromOffset(14,16),Size=UD
 Seg(Logo,13.5,16.5,17,3,-65); Seg(Logo,20.5,16.5,17,3,65); Seg(Logo,17,21,7,2.5,0)
 Label({Parent=LogoArea,Position=UDim2.fromOffset(56,15),Size=UDim2.fromOffset(110,16),RichText=true,Font=T.Bold,TextSize=15,Text='<font color="#EB2646">ASTRA</font>  HUB'})
 Label({Parent=LogoArea,Position=UDim2.fromOffset(56,32),Size=UDim2.fromOffset(110,10),Font=T.Medium,TextSize=8,TextColor3=T.Sub,Text="A HERO'S DESTINY"})
-New("Frame",{Parent=LogoArea,Position=UDim2.fromOffset(56,46),Size=UDim2.fromOffset(0,13),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=T.AccentDim},{Corner(3),New("UIPadding",{PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5)}),Label({Size=UDim2.fromScale(0,1),AutomaticSize=Enum.AutomaticSize.X,Font=T.Bold,TextSize=8,TextColor3=Color3.fromRGB(255,170,185),Text="BUILD v30  |  CLEAN"})})
+New("Frame",{Parent=LogoArea,Position=UDim2.fromOffset(56,46),Size=UDim2.fromOffset(0,13),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=T.AccentDim},{Corner(3),New("UIPadding",{PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5)}),Label({Size=UDim2.fromScale(0,1),AutomaticSize=Enum.AutomaticSize.X,Font=T.Bold,TextSize=8,TextColor3=Color3.fromRGB(255,170,185),Text="BUILD v31  |  QUEST STRICT"})})
 New("Frame",{Parent=Sidebar,Position=UDim2.fromOffset(14,78),Size=UDim2.new(1,-28,0,1),BackgroundColor3=T.Stroke,BorderSizePixel=0})
 task.spawn(function()
     while Gui.Parent do
@@ -666,7 +689,7 @@ end)
 local TabHolder=New("Frame",{Parent=Sidebar,Position=UDim2.fromOffset(0,92),Size=UDim2.new(1,0,1,-130),BackgroundTransparency=1})
 local Highlight=New("Frame",{Parent=TabHolder,Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-16,0,34),BackgroundColor3=T.Row},{Corner(6),New("UIGradient",{Transparency=NumberSequence.new(0,.85)})})
 local Indicator=New("Frame",{Parent=TabHolder,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,0,7),Size=UDim2.fromOffset(3,20),BackgroundColor3=T.Accent,BorderSizePixel=0,ZIndex=3},{Corner(2),Stroke(T.Accent,2,.7)})
-Label({Parent=Sidebar,AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,14,1,-12),Size=UDim2.new(1,-20,0,10),TextSize=8,Font=T.Medium,TextColor3=T.Dim,Text="VERSION 30.0  ·  SPECTRA"})
+Label({Parent=Sidebar,AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,14,1,-12),Size=UDim2.new(1,-20,0,10),TextSize=8,Font=T.Medium,TextColor3=T.Dim,Text="VERSION 31.0  ·  SPECTRA"})
 
 local Content=New("Frame",{Parent=Main,Position=UDim2.fromOffset(SIDE,0),Size=UDim2.new(1,-SIDE,1,0),BackgroundTransparency=1})
 local TopBar=New("Frame",{Parent=Content,Size=UDim2.new(1,0,0,44),BackgroundTransparency=1})
@@ -791,13 +814,11 @@ table.insert(Conns,UserInputService.InputBegan:Connect(function(input,gp)
     if input.KeyCode==T.ToggleKey then SetVisible(not Visible) end
 end))
 
---==== CONTENT ====
 local FarmTab=Window:AddTab("Farm","combat")
 local MobTab=Window:AddTab("Mob / Boss","view")
 local SkillTab=Window:AddTab("Skills","eye")
 local InfoTab=Window:AddTab("Info","configs")
 
--- FARM LEFT
 local farm=FarmTab:Section("Left","Auto Farm")
 farm:Toggle("Auto Quest",false,{Callback=function(v)
     Hub.Flags.AutoQuest=v
@@ -813,7 +834,6 @@ farm:Toggle("Auto Punch",false,{Callback=function(v) Hub.Flags.AutoPunch=v end})
 farm:Toggle("Auto Skills (Q/E/R/C)",false,{Callback=function(v) Hub.Flags.AutoSkills=v end})
 farm:Slider("WalkSpeed",16,300,16,"",function(v) Hub.Flags.WalkSpeed=v end)
 
--- FARM RIGHT
 local farmAct=FarmTab:Section("Right","Actions")
 farmAct:Button("Open Quest Now",function() fireQuest(); print("[Astra] Quest fired:", Hub.Flags.QuestIdx) end)
 farmAct:Button("Attack Nearest Once",function()
@@ -822,7 +842,6 @@ farmAct:Button("Attack Nearest Once",function()
 end)
 farmAct:Button("Use Skills Once",function() useSkills() end)
 
--- MOB / BOSS LEFT
 local mobSec=MobTab:Section("Left","Target")
 mobSec:Dropdown("Target Mob (Normal)",function()
     local mobs=mobNames(true)
@@ -842,53 +861,53 @@ mobSec:Button("Refresh Mob List",function()
     print("[Astra] Mobs:"..#mobs.." Bosses:"..#bosses)
 end)
 
--- MOB / BOSS RIGHT
 local warpSec=MobTab:Section("Right","Warp Settings")
 warpSec:Dropdown("Warp Direction",function()
     return {"Front","Back","Left","Right","Above","Below"}
 end,"Front",function(opt) Hub.Flags.Direction=opt end)
 warpSec:Slider("Standoff Distance",3,100,8," studs",function(v) Hub.Flags.MeleeRange=v end)
 
--- SKILLS LEFT
 local sk=SkillTab:Section("Left","Auto Skill")
 sk:Toggle("Auto Skills Loop",false,{Callback=function(v) Hub.Flags.AutoSkills=v end})
 sk:Slider("Skill Delay",0.1,3,0.8,"s",function(v) Hub.Flags.SkillDelay=v end)
 sk:Dropdown("Skill Method",function() return {"Key Press","GUI Click","Both"} end,"Key Press",function(opt) Hub.Flags.SkillMethod=opt end)
 sk:Toggle("Skill Debug",false,{Callback=function(v) Hub.Flags.SkillDebug=v end})
 
--- SKILLS RIGHT (picker)
 local picker=SkillTab:Section("Right","Pick Skills")
-local pickerToggles = {}
 for i = 1, 4 do
-    pickerToggles[i] = picker:Toggle("Use Skill " .. i .. " (" .. SKILL_KEYS[i] .. ")", true, {Callback=function(v)
+    picker:Toggle("Use Skill " .. i .. " (" .. SKILL_KEYS[i] .. ")", true, {Callback=function(v)
         Hub.Flags.UseSkill[i] = v
     end})
 end
 
--- INFO LEFT
 local infoSec=InfoTab:Section("Left","Status")
-local statusLbl=Label({Parent=infoSec:Holder(80),Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,0,0,80),TextSize=12,TextColor3=T.Sub,Text="Loading...",TextWrapped=true})
+local statusLbl=Label({Parent=infoSec:Holder(130),Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,0,0,130),TextSize=12,TextColor3=T.Sub,Text="Loading...",TextWrapped=true})
 task.spawn(function()
     while Hub.Running do
         local _, _, hum = getChar()
         local qa = questActive()
-        statusLbl.Text = string.format("HP: %d/%d  WS: %d\nQuest: %s  MeleeRng: %d  Direction: %s\nMethod: %s  Mob: %s",
+        local qt = questTarget()
+        local mob, filter = findFarmMob()
+        statusLbl.Text = string.format("HP: %d/%d  WS: %d\nQuest Active: %s\nQuest Target: '%s'\nFarm Target: %s\nMob Found: %s\nMethod: %s",
             hum and hum.Health or 0, hum and hum.MaxHealth or 0, hum and hum.WalkSpeed or 0,
-            qa and "active" or "none",
-            Hub.Flags.MeleeRange or 0, Hub.Flags.Direction or "?",
-            Hub.Flags.SkillMethod or "?",
-            Hub.Flags.MobName ~= "" and Hub.Flags.MobName or "Any")
+            qa and "YES" or "NO",
+            qt ~= "" and qt or "-",
+            filter or "-",
+            mob and mob.Name or "NONE",
+            Hub.Flags.SkillMethod or "?")
         task.wait(1)
     end
 end)
 
--- INFO RIGHT
 local debugSec=InfoTab:Section("Right","Debug")
 debugSec:Button("Show State (log)",function()
     print("=== STATE ===")
     print("MeleeRange:", Hub.Flags.MeleeRange, "Direction:", Hub.Flags.Direction)
     print("SkillMethod:", Hub.Flags.SkillMethod, "SkillDelay:", Hub.Flags.SkillDelay)
     print("MobName:", Hub.Flags.MobName ~= "" and Hub.Flags.MobName or "Any")
+    print("Quest Active:", questActive(), "Quest Target:", questTarget())
+    local m, f = findFarmMob()
+    print("Farm Target:", f, "Mob Found:", m and m.Name or "NONE")
     for i = 1, 4 do print("UseSkill["..i.."]:", Hub.Flags.UseSkill[i]) end
     for _, k in ipairs(SKILL_KEYS) do
         local b = findSkillButton(k)
@@ -901,10 +920,10 @@ return {Conns=Conns}
 end)
 
 if not uiOk then
-    warn("[Astra v30] UI ERROR: " .. tostring(uiErr))
+    warn("[Astra v31] UI ERROR: " .. tostring(uiErr))
     print(debug.traceback())
 else
-    print("[Astra v30] UI OK — Ready")
+    print("[Astra v31] UI OK — Ready")
 end
 
 function Hub.Stop()
